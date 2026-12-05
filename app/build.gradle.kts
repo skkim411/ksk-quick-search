@@ -12,8 +12,8 @@ android {
         applicationId = "com.ksk.quicksearch"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.1.4"
+        versionCode = 7
+        versionName = "1.1.5"
         vectorDrawables { useSupportLibrary = true }
     }
 
@@ -63,4 +63,7 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.9.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    // v1.1.5: 순수 로직(연락처 색인 변환 · 이름순 정렬) JVM 단위 테스트
+    testImplementation("junit:junit:4.13.2")
 }

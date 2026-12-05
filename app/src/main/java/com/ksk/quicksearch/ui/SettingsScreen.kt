@@ -3,6 +3,7 @@ package com.ksk.quicksearch.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +31,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,6 +47,7 @@ import com.ksk.quicksearch.core.Prefs
 import com.ksk.quicksearch.data.IndexStat
 import com.ksk.quicksearch.data.SearchDatabase
 import com.ksk.quicksearch.data.SyncResult
+import com.ksk.quicksearch.index.AppIndexer
 import com.ksk.quicksearch.sync.SyncEngine
 import com.ksk.quicksearch.ui.theme.AccentColor
 import com.ksk.quicksearch.ui.theme.BgColor
@@ -75,6 +80,14 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
     var driveClientId by remember { mutableStateOf("") }
     var driveSecret by remember { mutableStateOf("") }
     var bookmarkFileName by remember { mutableStateOf("") }
+
+    // v1.1.5: 앱 단축어 (설치 앱 목록 · 단축어 맵 · 선택한 앱 · 입력 중인 단축어)
+    var installedApps by remember { mutableStateOf<List<AppIndexer.InstalledApp>>(emptyList()) }
+    var appAliases by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var appsLoaded by remember { mutableStateOf(false) }
+    var appFilter by remember { mutableStateOf("") }
+    var selectedPackage by remember { mutableStateOf("") }
+    var aliasInput by remember { mutableStateOf("") }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -137,6 +150,11 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
             allFiles = Permissions.hasAllFilesAccess(context)
             deviceGranted = Permissions.hasDeviceAccess(context)
             kakaoAssist = Permissions.hasKakaoAssistAccess(context)
+            appAliases = Prefs.appAliases(context)
+            if (!appsLoaded) {
+                installedApps = withContext(Dispatchers.IO) { AppIndexer.installedApps(context) }
+                appsLoaded = true
+            }
         }
     }
 
@@ -159,6 +177,7 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                 Kind.NOTION -> SyncEngine.runNotion(context)
                 Kind.DRIVE -> SyncEngine.runDrive(context)
                 Kind.BOOKMARK -> SyncEngine.runBookmarks(context)
+                Kind.APP -> SyncEngine.runApps(context)
                 Kind.FILE -> SyncEngine.runFiles(context)
                 Kind.DEVICE -> SyncEngine.runDevice(context)
                 "devicefiles" -> {
@@ -177,16 +196,44 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                     val c = SyncEngine.runNotion(context)
                     val d = SyncEngine.runDrive(context)
                     val e = SyncEngine.runBookmarks(context)
+                    val f = SyncEngine.runApps(context)
                     SyncResult(
                         "all",
-                        a.ok || b.ok || c.ok || d.ok || e.ok,
-                        a.count + b.count + c.count + d.count + e.count,
+                        a.ok || b.ok || c.ok || d.ok || e.ok || f.ok,
+                        a.count + b.count + c.count + d.count + e.count + f.count,
                         "기기 " + a.count + " · 파일 " + b.count + " · 노션 " + c.count +
-                            " · 드라이브 " + d.count + " · 북마크 " + e.count
+                            " · 드라이브 " + d.count + " · 북마크 " + e.count + " · 앱 " + f.count
                     )
                 }
             }
             message = if (result.ok) result.message else "실패 · " + result.message
+            stats = withContext(Dispatchers.IO) { database.stats() }
+            busy = null
+        }
+    }
+
+    /**
+     * v1.1.5: 앱 단축어 저장 · 삭제.
+     * 저장한 뒤에는 앱 색인을 한 번 다시 돌려 검색에 바로 반영합니다.
+     */
+    fun saveAlias(remove: Boolean) {
+        if (busy != null) return
+        val pkg = selectedPackage.trim()
+        if (pkg.isEmpty()) {
+            message = "먼저 아래에서 앱을 골라 주세요"
+            return
+        }
+        scope.launch {
+            busy = "appalias"
+            val updated = if (remove) {
+                Prefs.removeAppAlias(context, pkg)
+            } else {
+                Prefs.setAppAlias(context, pkg, aliasInput)
+            }
+            appAliases = updated
+            aliasInput = updated[pkg].orEmpty()
+            val result = SyncEngine.runApps(context)
+            message = (if (remove) "단축어 삭제 · " else "단축어 저장 · ") + result.message
             stats = withContext(Dispatchers.IO) { database.stats() }
             busy = null
         }
@@ -364,6 +411,125 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                     ) { bookmarkPicker.launch(arrayOf("*/*")) }
                     Text(
                         "불러온 파일은 제목·주소·폴더만 색인하고, 원본은 다음 동기화에 다시 쓰도록 앱 안에 사본으로 남깁니다(기기 밖으로 나가지 않습니다).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSub
+                    )
+                }
+            }
+
+            item {
+                SettingCard("앱 단축어") {
+                    Text(
+                        "설치 앱을 검색 대상에 넣고, 짧은 단축어를 붙여 둡니다. 단축어가 검색어와 같거나 앞부분이 맞으면 " +
+                            "그 앱이 결과 맨 위에 나옵니다(예: 카카오톡 → ㅋ, KB국민은행 → 국민).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSub
+                    )
+                    if (installedApps.isEmpty()) {
+                        Text(
+                            "설치 앱 목록을 아직 읽지 못했습니다. 아래 앱 색인 동기화를 눌러 주세요.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSub
+                        )
+                    } else {
+                        Text(
+                            "설치 앱 " + Formatters.count(installedApps.size) + "개 · 단축어 " +
+                                Formatters.count(appAliases.size) + "개",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AccentColor
+                        )
+                        LabeledField(
+                            label = "앱 찾기",
+                            value = appFilter,
+                            onValueChange = { appFilter = it },
+                            hint = "예: 카카오, kb, 유튜브",
+                            password = false
+                        )
+                        val filter = appFilter.trim()
+                        val choices = if (filter.isEmpty()) {
+                            installedApps.filter { appAliases.containsKey(it.packageName) } +
+                                installedApps.filter { !appAliases.containsKey(it.packageName) }
+                        } else {
+                            installedApps.filter {
+                                it.label.contains(filter, ignoreCase = true) ||
+                                    it.packageName.contains(filter, ignoreCase = true)
+                            }
+                        }
+                        if (choices.isEmpty()) {
+                            Text(
+                                "'" + filter + "' 가 들어간 앱이 없습니다.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSub
+                            )
+                        }
+                        choices.take(6).forEach { app ->
+                            val selected = app.packageName == selectedPackage
+                            val alias = appAliases[app.packageName].orEmpty()
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) AccentColor else ChipColor)
+                                    .clickable {
+                                        selectedPackage = app.packageName
+                                        aliasInput = alias
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        app.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (selected) Color.White else TextMain
+                                    )
+                                    Text(
+                                        app.packageName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) Color.White else TextSub,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (alias.isNotEmpty()) {
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        "단축어 " + alias,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (selected) Color.White else AccentColor
+                                    )
+                                }
+                            }
+                        }
+                        if (selectedPackage.isNotEmpty()) {
+                            val selectedLabel = installedApps.firstOrNull { it.packageName == selectedPackage }?.label
+                                ?: selectedPackage
+                            LabeledField(
+                                label = selectedLabel + " 단축어",
+                                value = aliasInput,
+                                onValueChange = { aliasInput = it },
+                                hint = "예: ㅋ (비우고 저장하면 삭제)",
+                                password = false
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.weight(1f)) {
+                                    PrimaryButton(
+                                        text = if (busy == "appalias") "저장 중…" else "단축어 저장",
+                                        enabled = busy == null
+                                    ) { saveAlias(false) }
+                                }
+                                Box(Modifier.weight(1f)) {
+                                    SecondaryButton(text = "단축어 삭제", enabled = busy == null) { saveAlias(true) }
+                                }
+                            }
+                        }
+                    }
+                    PrimaryButton(
+                        text = if (busy == Kind.APP) "앱 색인 중…" else "앱 색인 동기화",
+                        enabled = busy == null
+                    ) { sync(Kind.APP) }
+                    Text(
+                        "앱을 새로 설치하거나 지웠으면 앱 색인을 다시 눌러 주세요. 단축어는 이 기기 안에만 저장됩니다.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSub
                     )

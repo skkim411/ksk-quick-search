@@ -2,6 +2,8 @@ package com.ksk.quicksearch.core
 
 /** 검색 결과의 종류. DB의 kind 컬럼 값과 그대로 대응합니다. */
 object Kind {
+    /** v1.1.5: 기기에 설치된 앱(실행 아이콘) + 사용자 단축어 */
+    const val APP = "app"
     const val NOTION = "notion"
     const val DRIVE = "drive"
     /** v1.1.4: 크롬 북마크(bookmarks.html) 색인 */
@@ -14,6 +16,7 @@ object Kind {
     const val DEVICE = "device"
 
     fun label(kind: String): String = when (kind) {
+        APP -> "앱"
         NOTION -> "노션"
         DRIVE -> "드라이브"
         BOOKMARK -> "북마크"
@@ -27,6 +30,7 @@ object Kind {
     }
 
     fun mark(kind: String): String = when (kind) {
+        APP -> "앱"
         NOTION -> "노"
         DRIVE -> "드"
         BOOKMARK -> "북"

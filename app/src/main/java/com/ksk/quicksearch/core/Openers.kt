@@ -56,6 +56,28 @@ object Openers {
         return if (candidate.isNotEmpty() && candidate.all { it.isDigit() }) candidate else null
     }
 
+    /**
+     * 설치 앱 실행 (v1.1.5). 앱 색인의 `ref` 는 패키지 이름입니다.
+     * 홈에서도 바로 뜨도록 런처 인텐트를 그대로 씁니다.
+     */
+    fun app(context: Context, packageName: String): Boolean {
+        val pkg = packageName.trim()
+        if (pkg.isEmpty()) {
+            toast(context, "앱 정보가 없습니다")
+            return false
+        }
+        val launcher = try {
+            context.packageManager.getLaunchIntentForPackage(pkg)
+        } catch (t: Throwable) {
+            null
+        }
+        if (launcher == null) {
+            toast(context, "앱을 열 수 없습니다(삭제되었을 수 있습니다)")
+            return false
+        }
+        return start(context, launcher)
+    }
+
     fun url(context: Context, link: String): Boolean {
         if (link.isBlank()) return false
         return start(context, Intent(Intent.ACTION_VIEW, Uri.parse(link)))

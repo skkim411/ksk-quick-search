@@ -193,6 +193,7 @@ fun SectionHeader(title: String, total: Int, kind: String? = null) {
 
 /** 결과 종류를 한눈에 구분하는 아이콘. */
 fun kindIcon(kind: String): Int = when (kind) {
+    Kind.APP -> R.drawable.ic_app
     Kind.NOTION -> R.drawable.ic_notion
     Kind.DRIVE -> R.drawable.ic_drive
     Kind.BOOKMARK -> R.drawable.ic_bookmark

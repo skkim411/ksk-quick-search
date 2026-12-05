@@ -15,6 +15,11 @@ import com.ksk.quicksearch.data.SearchDatabase
  * 연락처 · 통화기록 · 문자를 로컬 FTS 색인에 넣습니다.
  * 번호는 하이픈 있는 원본과 숫자만 뽑은 값을 함께 body에 넣어,
  * "010-1234" 로도 "0101234" 로도 찾히게 합니다.
+ *
+ * v1.1.5: 연락처는 이제 **전체 연락처(Contacts)** 기준으로 색인합니다.
+ *   - 번호가 없는 연락처도 이름 · 이메일 · 메모가 있으면 포함
+ *   - 모든 전화번호 · 이메일 · 연락처 메모까지 검색 본문에 포함
+ *   - 연락처 한 건 = 색인 한 건(`sourceKey = "contact:<contactId>"`)
  */
 object DeviceIndexer {
 
@@ -36,48 +41,165 @@ object DeviceIndexer {
         return Counts(contacts, calls, sms)
     }
 
+    // ---------------------------------------------------------------- 연락처 (v1.1.5)
+
+    /**
+     * 전체 연락처를 색인합니다.
+     *
+     * `Contacts.CONTENT_URI`로 모든 연락처(번호 없는 연락처 포함)를 훑고, 전화번호·이메일·메모·
+     * 카톡 연동은 CONTACT_ID별 맵으로 붙입니다. 실제 색인 변환은 [ContactIndexer]가 합니다.
+     */
     fun indexContacts(context: Context, db: SearchDatabase): Int {
         if (!Permissions.has(context, android.Manifest.permission.READ_CONTACTS)) return 0
+
         val kakaoLinks = kakaoLinks(context)
+        val numbers = phoneNumbers(context)
+        val emails = emailAddresses(context)
+        val notes = contactNotes(context)
+        val records = ArrayList<ContactIndexer.ContactRecord>(2048)
+        var read = false
+
         val projection = arrayOf(
-            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
-            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-            ContactsContract.CommonDataKinds.Phone.NUMBER
+            ContactsContract.Contacts._ID,
+            ContactsContract.Contacts.DISPLAY_NAME_PRIMARY
         )
-        val seeds = ArrayList<HitSeed>(1024)
-        val seen = HashSet<String>(2048)
         context.contentResolver.query(
-            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            ContactsContract.Contacts.CONTENT_URI,
             projection,
             null,
             null,
             null
         )?.use { cursor ->
-            val idxId = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
-            val idxName = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-            val idxNumber = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            read = true
+            val idxId = cursor.getColumnIndexOrThrow(ContactsContract.Contacts._ID)
+            val idxName = cursor.getColumnIndexOrThrow(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY)
             while (cursor.moveToNext()) {
                 val contactId = cursor.getLong(idxId)
-                val name = cursor.getString(idxName).orEmpty().trim()
-                val number = cursor.getString(idxNumber).orEmpty().trim()
-                val digits = digitsOf(number)
-                if (digits.length < 3) continue
-                val key = "contact:$contactId:$digits"
-                if (!seen.add(key)) continue
-                val title = if (name.isNotEmpty()) name else number
-                seeds.add(
-                    HitSeed(
-                        sourceKey = key,
-                        title = title,
-                        subtitle = number,
-                        body = "$name $number $digits",
-                        ref = number,
-                        extra = kakaoLinks[contactId].orEmpty()
+                records.add(
+                    ContactIndexer.ContactRecord(
+                        contactId = contactId,
+                        name = cursor.getString(idxName).orEmpty(),
+                        numbers = numbers[contactId].orEmpty(),
+                        emails = emails[contactId].orEmpty(),
+                        note = notes[contactId].orEmpty(),
+                        kakaoUri = kakaoLinks[contactId].orEmpty()
                     )
                 )
             }
         }
-        return db.replaceKind(Kind.CONTACT, seeds.asSequence())
+
+        // 조회 자체가 실패했으면 기존 색인을 지우지 않고 그대로 둡니다.
+        if (!read) return 0
+        return db.replaceKind(Kind.CONTACT, ContactIndexer.seeds(records).asSequence())
+    }
+
+    /**
+     * CONTACT_ID → 전화번호 목록. 슈퍼 주 번호 · 주 번호가 앞에 오도록 정렬해 읽습니다.
+     * 번호 조회가 실패해도 이름 · 이메일 · 메모만으로 색인을 계속합니다.
+     */
+    private fun phoneNumbers(context: Context): Map<Long, List<ContactIndexer.PhoneNumber>> {
+        val out = HashMap<Long, MutableList<ContactIndexer.PhoneNumber>>(2048)
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+            ContactsContract.CommonDataKinds.Phone.NUMBER,
+            ContactsContract.CommonDataKinds.Phone.IS_PRIMARY,
+            ContactsContract.CommonDataKinds.Phone.IS_SUPER_PRIMARY
+        )
+        val order = ContactsContract.CommonDataKinds.Phone.IS_SUPER_PRIMARY + " DESC, " +
+            ContactsContract.CommonDataKinds.Phone.IS_PRIMARY + " DESC"
+        try {
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                projection,
+                null,
+                null,
+                order
+            )?.use { cursor ->
+                val idxId = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+                val idxNumber = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                val idxPrimary = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.IS_PRIMARY)
+                val idxSuper = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.IS_SUPER_PRIMARY)
+                while (cursor.moveToNext()) {
+                    val contactId = cursor.getLong(idxId)
+                    val number = cursor.getString(idxNumber).orEmpty().trim()
+                    if (number.isEmpty()) continue
+                    out.getOrPut(contactId) { ArrayList(2) }.add(
+                        ContactIndexer.PhoneNumber(
+                            number = number,
+                            primary = idxPrimary >= 0 && cursor.getInt(idxPrimary) != 0,
+                            superPrimary = idxSuper >= 0 && cursor.getInt(idxSuper) != 0
+                        )
+                    )
+                }
+            }
+        } catch (t: Throwable) {
+            // 번호 조회 실패는 치명적이지 않습니다(이름 · 이메일 · 메모로 계속).
+        }
+        return out
+    }
+
+    /** CONTACT_ID → 이메일 목록. */
+    private fun emailAddresses(context: Context): Map<Long, List<String>> {
+        val out = HashMap<Long, MutableList<String>>(512)
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Email.CONTACT_ID,
+            ContactsContract.CommonDataKinds.Email.ADDRESS
+        )
+        try {
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Email.CONTENT_URI,
+                projection,
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                val idxId = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Email.CONTACT_ID)
+                val idxAddress = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Email.ADDRESS)
+                while (cursor.moveToNext()) {
+                    val contactId = cursor.getLong(idxId)
+                    val address = cursor.getString(idxAddress).orEmpty().trim()
+                    if (address.isEmpty()) continue
+                    out.getOrPut(contactId) { ArrayList(2) }.add(address)
+                }
+            }
+        } catch (t: Throwable) {
+            // 이메일 조회 실패는 치명적이지 않습니다.
+        }
+        return out
+    }
+
+    /**
+     * CONTACT_ID → 연락처 메모(Note). 한 연락처에 메모가 여러 개면 ` / `로 이어 붙입니다.
+     * 메모는 검색 본문과 카드 부제(`번호 · 메모 요약`)에 함께 쓰입니다.
+     */
+    private fun contactNotes(context: Context): Map<Long, String> {
+        val out = HashMap<Long, String>(256)
+        val projection = arrayOf(
+            ContactsContract.Data.CONTACT_ID,
+            ContactsContract.Data.DATA1
+        )
+        try {
+            context.contentResolver.query(
+                ContactsContract.Data.CONTENT_URI,
+                projection,
+                ContactsContract.Data.MIMETYPE + " = ?",
+                arrayOf(ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE),
+                null
+            )?.use { cursor ->
+                val idxId = cursor.getColumnIndexOrThrow(ContactsContract.Data.CONTACT_ID)
+                val idxData = cursor.getColumnIndexOrThrow(ContactsContract.Data.DATA1)
+                while (cursor.moveToNext()) {
+                    val contactId = cursor.getLong(idxId)
+                    val text = cursor.getString(idxData).orEmpty().trim()
+                    if (text.isEmpty()) continue
+                    val existing = out[contactId]
+                    out[contactId] = if (existing.isNullOrEmpty()) text else existing + " / " + text
+                }
+            }
+        } catch (t: Throwable) {
+            // 메모 조회는 기기·계정에 따라 막혀 있을 수 있습니다. 그때는 메모 없이 색인합니다.
+        }
+        return out
     }
 
     fun indexCalls(context: Context, db: SearchDatabase): Int {
@@ -168,7 +290,7 @@ object DeviceIndexer {
         return db.replaceKind(Kind.SMS, seeds.asSequence())
     }
 
-    fun digitsOf(value: String): String = value.filter { it.isDigit() }
+    fun digitsOf(value: String): String = ContactIndexer.digitsOf(value)
 
     /**
      * 연락처별 카카오톡 채팅방 열기 URI를 모읍니다.

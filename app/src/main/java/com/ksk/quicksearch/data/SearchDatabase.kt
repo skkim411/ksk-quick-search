@@ -263,6 +263,7 @@ class SearchDatabase private constructor(context: Context) :
     fun stats(): List<IndexStat> {
         val counts = counts()
         return listOf(
+            IndexStat(Kind.APP, counts[Kind.APP] ?: 0, metaLong("sync.app.last")),
             IndexStat(Kind.NOTION, counts[Kind.NOTION] ?: 0, metaLong("sync.notion.last")),
             IndexStat(Kind.DRIVE, counts[Kind.DRIVE] ?: 0, metaLong("sync.drive.last")),
             IndexStat(Kind.BOOKMARK, counts[Kind.BOOKMARK] ?: 0, metaLong("sync.bookmark.last")),

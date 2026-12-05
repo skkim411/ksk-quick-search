@@ -1,9 +1,11 @@
 package com.ksk.quicksearch.search
 
+import com.ksk.quicksearch.core.Chosung
 import com.ksk.quicksearch.core.Kind
 import com.ksk.quicksearch.data.Hit
 import com.ksk.quicksearch.data.SearchDatabase
 import com.ksk.quicksearch.data.Section
+import com.ksk.quicksearch.index.AppIndexer
 import com.ksk.quicksearch.search.SearchQueryParser.Plan
 import kotlin.math.exp
 import kotlin.math.ln
@@ -105,8 +107,10 @@ class SearchEngine(private val db: SearchDatabase) {
         }
 
         val wantPhone = plan.isPhone && plan.digits.length >= 3
-        val buckets = HashMap<String, ArrayList<Candidate>>(8)
-        val totals = HashMap<String, Int>(8)
+        // v1.1.5: 앱 단축어 비교용 검색어(공백 제거·소문자·자모 통일)
+        val compactQuery = Chosung.compactQuery(raw)
+        val buckets = HashMap<String, ArrayList<Candidate>>(9)
+        val totals = HashMap<String, Int>(9)
         val phone = ArrayList<Candidate>(PHONE_FETCH)
         var phoneTotal = 0
 
@@ -116,17 +120,21 @@ class SearchEngine(private val db: SearchDatabase) {
                 if (phone.size < PHONE_FETCH) phone.add(Candidate(entry, true))
             }
 
-            if (!QueryMatcher.matchesAll(entry, tokens)) continue
+            // v1.1.5: 앱 단축어가 검색어와 같거나 접두 일치하면, 본문이 걸리지 않아도 앱을 올립니다.
+            val aliasHit = entry.kind == Kind.APP && entry.appAlias.isNotEmpty() &&
+                AppIndexer.aliasMatches(entry.appAlias, compactQuery)
+            val matched = QueryMatcher.matchesAll(entry, tokens)
+            if (!matched && !aliasHit) continue
 
             val count = (totals[entry.kind] ?: 0) + 1
             totals[entry.kind] = count
             if (count <= PER_KIND_CAP) {
                 val titleHit = QueryMatcher.hitsTitle(entry, tokens)
-                buckets.getOrPut(entry.kind) { ArrayList(PER_KIND_CAP) }.add(Candidate(entry, titleHit))
+                buckets.getOrPut(entry.kind) { ArrayList(PER_KIND_CAP) }.add(Candidate(entry, titleHit, aliasHit))
             }
         }
 
-        val sections = ArrayList<Section>(7)
+        val sections = ArrayList<Section>(9)
         val full = LinkedHashMap<String, List<Hit>>()
         var phoneDigits: String? = null
 
@@ -136,6 +144,12 @@ class SearchEngine(private val db: SearchDatabase) {
             phoneDigits = plan.digits
             full[Kind.PHONE_SECTION] = hits
             sections.add(Section(Kind.PHONE_SECTION, "전화·문자", hits.take(4), phoneTotal))
+        }
+
+        // v1.1.5 섹션 순서: 전화·문자 → 앱 → 연락처 → 노션 → 드라이브 → 북마크 → 파일 → 문자 → 통화기록
+        addAppKind(sections, full, buckets, totals)
+        if (phoneDigits == null) {
+            addMemoryKind(sections, full, buckets, totals, Kind.CONTACT, "연락처", 4)
         }
 
         val notionBucket = buckets[Kind.NOTION]
@@ -155,13 +169,32 @@ class SearchEngine(private val db: SearchDatabase) {
 
         // 숫자 하나만 친 경우에는 연락처·문자·통화를 각각 늘어놓지 않고 "전화·문자" 한 묶음으로 보여 줍니다.
         if (phoneDigits == null) {
-            addMemoryKind(sections, full, buckets, totals, Kind.CONTACT, "연락처", 4)
             addMemoryKind(sections, full, buckets, totals, Kind.SMS, "문자", 3)
             addMemoryKind(sections, full, buckets, totals, Kind.CALL, "통화기록", 3)
         }
 
+        // 섹션 순서: 전화·문자 → 앱 → 연락처 → 노션 → 드라이브 → 북마크 → 파일 → 문자 → 통화기록
+        SectionOrder.sort(sections)
         val elapsed = (System.nanoTime() - started) / 1_000_000L
         return SearchOutcome(raw, sections, full, elapsed, engineLabel(), phoneDigits)
+    }
+
+    /**
+     * 앱 섹션 (v1.1.5).
+     * 단축어가 맞은 앱을 맨 위에 올리고, 그 다음 제목이 맞은 앱 · 최근 쓴 앱 순으로 정렬합니다.
+     */
+    private fun addAppKind(
+        sections: MutableList<Section>,
+        full: MutableMap<String, List<Hit>>,
+        buckets: Map<String, ArrayList<Candidate>>,
+        totals: Map<String, Int>
+    ) {
+        val list = buckets[Kind.APP] ?: return
+        if (list.isEmpty()) return
+        val sorted = list.sortedWith(appComparator)
+        val hits = sorted.map { it.entry.toHit() }
+        full[Kind.APP] = hits
+        sections.add(Section(Kind.APP, "앱", hits.take(4), totals[Kind.APP] ?: hits.size))
     }
 
     private fun addMemoryKind(
@@ -198,6 +231,13 @@ class SearchEngine(private val db: SearchDatabase) {
             }
         }
 
+        // v1.1.5 섹션 순서: 전화·문자 → 앱 → 연락처 → 노션 → 드라이브 → 북마크 → 파일 → 문자 → 통화기록
+        addDbKind(sections, full, Kind.APP, "앱", plan.tokens, 4)
+
+        if (!plan.isPhone || phoneDigits == null) {
+            addDbKind(sections, full, Kind.CONTACT, "연락처", plan.tokens, 4)
+        }
+
         val notion = db.searchKind(Kind.NOTION, plan.tokens, FETCH)
         if (notion.first.isNotEmpty()) {
             val ranked = notion.first.sortedWith(
@@ -212,11 +252,11 @@ class SearchEngine(private val db: SearchDatabase) {
         addDbKind(sections, full, Kind.FILE, "파일", plan.tokens, 4)
 
         if (!plan.isPhone || phoneDigits == null) {
-            addDbKind(sections, full, Kind.CONTACT, "연락처", plan.tokens, 4)
             addDbKind(sections, full, Kind.SMS, "문자", plan.tokens, 3)
             addDbKind(sections, full, Kind.CALL, "통화기록", plan.tokens, 3)
         }
 
+        SectionOrder.sort(sections)
         val elapsed = (System.nanoTime() - started) / 1_000_000L
         return SearchOutcome(raw, sections, full, elapsed, engineName, phoneDigits)
     }
@@ -254,7 +294,7 @@ class SearchEngine(private val db: SearchDatabase) {
 
     private fun engineLabel(): String = if (index != null) "메모리" else db.engine().uppercase()
 
-    private class Candidate(val entry: IndexedEntry, val titleHit: Boolean)
+    private class Candidate(val entry: IndexedEntry, val titleHit: Boolean, val aliasHit: Boolean = false)
 
     private companion object {
         const val FETCH = 60
@@ -271,6 +311,13 @@ class SearchEngine(private val db: SearchDatabase) {
             } else {
                 if (a.entry.modified > b.entry.modified) -1 else if (a.entry.modified < b.entry.modified) 1 else 0
             }
+        }
+
+        val appComparator: Comparator<Candidate> = Comparator { a, b ->
+            AppIndexer.compareRank(
+                a.aliasHit, a.titleHit, a.entry.lastUsed, a.entry.modified,
+                b.aliasHit, b.titleHit, b.entry.lastUsed, b.entry.modified
+            )
         }
 
         val phoneComparator: Comparator<Candidate> = Comparator { a, b ->

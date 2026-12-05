@@ -12,6 +12,7 @@ import com.ksk.quicksearch.core.Prefs
 import com.ksk.quicksearch.data.HitSeed
 import com.ksk.quicksearch.data.SearchDatabase
 import com.ksk.quicksearch.data.SyncResult
+import com.ksk.quicksearch.index.AppIndexer
 import com.ksk.quicksearch.index.DeviceIndexer
 import com.ksk.quicksearch.index.FileIndexer
 import com.ksk.quicksearch.net.DriveClient
@@ -33,6 +34,12 @@ object SyncEngine {
     /** v1.1.4: 마지막 북마크 색인 시각 meta 키. */
     private const val META_BOOKMARK_LAST = "sync.bookmark.last"
 
+    /** v1.1.5: 전체 연락처(번호 없는 연락처 · 이메일 · 메모 포함) 색인을 마쳤다는 표시. */
+    private const val META_CONTACT_FULL = "device.contacts.full"
+
+    /** v1.1.5: 설치 앱 목록을 색인했다는 표시(첫 실행 때 한 번 색인). */
+    private const val META_APPS = "device.apps.full"
+
     private fun db(context: Context): SearchDatabase = SearchDatabase.get(context)
 
     suspend fun runDevice(context: Context): SyncResult = withContext(Dispatchers.IO) {
@@ -48,6 +55,7 @@ object SyncEngine {
             database.putMeta("count.call", counts.calls.toString())
             database.putMeta("count.sms", counts.sms.toString())
             database.putMeta(META_KAKAO_LINKS, "1")
+            database.putMeta(META_CONTACT_FULL, "1")
             SyncResult(
                 Kind.DEVICE, true, counts.total,
                 "연락처 ${Formatters.count(counts.contacts)} · 통화 ${Formatters.count(counts.calls)} · 문자 ${Formatters.count(counts.sms)}"
@@ -68,6 +76,51 @@ object SyncEngine {
         if (database.getMeta(META_KAKAO_LINKS) == "1") return@withContext false
         if (!Permissions.hasDeviceAccess(context)) return@withContext false
         runDevice(context).ok
+    }
+
+    /**
+     * v1.1.5: 연락처 색인 방식이 "전화번호가 있는 행" 에서 "전체 연락처" 로 바뀌었습니다.
+     * 이전 버전 색인에는 번호 없는 연락처 · 메모가 없으므로, 앱을 처음 열 때 **한 번만**
+     * 기기 색인을 다시 돌려 새 형식으로 채웁니다.
+     * @return 다시 색인했으면 true
+     */
+    suspend fun ensureFullContacts(context: Context): Boolean = withContext(Dispatchers.IO) {
+        val database = db(context)
+        if (database.getMeta(META_CONTACT_FULL) == "1") return@withContext false
+        if (!Permissions.hasDeviceAccess(context)) return@withContext false
+        runDevice(context).ok
+    }
+
+    /**
+     * v1.1.5: 설치 앱 색인. 홈에서 실행할 수 있는 앱을 모두 훑어 이름 · 패키지 · 단축어를 넣습니다.
+     * 앱을 설치·삭제해 목록이 바뀌면 설정 화면의 `앱 색인 동기화` 로 다시 돌립니다.
+     */
+    suspend fun runApps(context: Context): SyncResult = withContext(Dispatchers.IO) {
+        val database = db(context)
+        try {
+            val apps = AppIndexer.installedApps(context)
+            val aliases = Prefs.appAliases(context)
+            val count = database.replaceKind(Kind.APP, AppIndexer.seeds(apps, aliases).asSequence())
+            database.putMeta("sync.app.last", System.currentTimeMillis().toString())
+            database.putMeta("count.app", count.toString())
+            database.putMeta(META_APPS, "1")
+            val aliasCount = aliases.size
+            val suffix = if (aliasCount > 0) " · 단축어 " + aliasCount + "개" else ""
+            SyncResult(Kind.APP, true, count, "앱 " + Formatters.count(count) + "건 색인" + suffix)
+        } catch (t: Throwable) {
+            database.putMeta("error.app", t.message ?: t.javaClass.simpleName)
+            SyncResult(Kind.APP, false, 0, t.message ?: "앱 색인 실패")
+        }
+    }
+
+    /**
+     * v1.1.5: 앱 색인이 아직 없으면 앱을 처음 한 번 색인합니다(앱을 열었을 때).
+     * @return 새로 색인했으면 true
+     */
+    suspend fun ensureApps(context: Context): Boolean = withContext(Dispatchers.IO) {
+        val database = db(context)
+        if (database.getMeta(META_APPS) == "1") return@withContext false
+        runApps(context).ok
     }
 
     suspend fun runFiles(context: Context): SyncResult = withContext(Dispatchers.IO) {
@@ -154,8 +207,9 @@ object SyncEngine {
     }
 
     suspend fun runAll(context: Context): List<SyncResult> {
-        val results = ArrayList<SyncResult>(5)
+        val results = ArrayList<SyncResult>(6)
         results.add(runDevice(context))
+        results.add(runApps(context))
         results.add(runFiles(context))
         results.add(runNotion(context))
         results.add(runDrive(context))

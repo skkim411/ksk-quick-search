@@ -44,6 +44,7 @@ import com.ksk.quicksearch.core.Formatters
 import com.ksk.quicksearch.core.Kind
 import com.ksk.quicksearch.core.Openers
 import com.ksk.quicksearch.data.Hit
+import com.ksk.quicksearch.data.HitSort
 import com.ksk.quicksearch.data.SearchDatabase
 import com.ksk.quicksearch.search.SearchEngine
 import com.ksk.quicksearch.search.SearchOutcome
@@ -100,6 +101,7 @@ fun SearchRoute(
         }
         when (hit.kind) {
             Kind.NOTION, Kind.DRIVE, Kind.BOOKMARK -> Openers.url(context, hit.ref)
+            Kind.APP -> Openers.app(context, hit.ref)
             Kind.FILE -> Openers.file(context, hit.ref, hit.extra, hit.title)
             // v1.1.3: 연락처 카드를 누르면 전화앱이 아니라 연락처 앱의 상세 화면을 엽니다.
             Kind.CONTACT -> Openers.contact(context, hit.sourceKey, hit.ref)
@@ -146,6 +148,10 @@ fun SearchRoute(
         engine.preload()
         // v1.1.2: 이전 버전 색인에는 연락처 카톡 연동 URI가 없어, 처음 한 번만 기기 색인을 다시 돌립니다.
         if (SyncEngine.ensureKakaoLinks(context)) engine.preload()
+        // v1.1.5: 이전 색인에는 번호 없는 연락처 · 이메일 · 메모가 없어, 처음 한 번만 다시 돌립니다.
+        if (SyncEngine.ensureFullContacts(context)) engine.preload()
+        // v1.1.5: 앱 색인이 없으면 처음 한 번 설치 앱을 색인합니다.
+        if (SyncEngine.ensureApps(context)) engine.preload()
         refreshIndexInfo()
         readyTick++
     }
@@ -225,9 +231,11 @@ fun SearchRoute(
     val selectedKind = sheetKind
     if (selectedKind != null) {
         val all = outcome?.full?.get(selectedKind).orEmpty()
+        // v1.1.5: 전체 보기는 검색 점수 대신 이름순(가나다·ABC)으로 보여 줍니다.
+        val sorted = remember(selectedKind, all) { HitSort.byName(all) }
         AllResultsSheet(
             kind = selectedKind,
-            hits = all,
+            hits = sorted,
             onDismiss = { sheetKind = null },
             onOpen = { openHit(it) },
             onCall = { callHit(it) },
@@ -280,7 +288,7 @@ private fun ResultList(
                 SectionHeader(section.title, section.total, section.kind)
             }
             items(items = section.hits, key = { hit -> section.kind + "-" + hit.id }) { hit ->
-                val phoneActions = supportsPhoneActions(hit.kind)
+                val phoneActions = canDial(hit)
                 val kakaoAction = supportsKakao(hit.kind)
                 HitCard(
                     hit = hit,
@@ -288,6 +296,7 @@ private fun ResultList(
                     onCall = if (phoneActions) ({ onCall(hit) }) else null,
                     onSms = if (phoneActions) ({ onSms(hit) }) else null,
                     onKakao = if (kakaoAction) ({ onKakao(hit) }) else null,
+                    // v1.1.5: 번호가 없는 연락처는 전화·문자 버튼 없이 "열기"(연락처 상세)만 노출합니다.
                     showOpenIcon = !phoneActions
                 )
             }
@@ -343,7 +352,7 @@ private fun AllResultsSheet(
                 .padding(top = 16.dp, bottom = 8.dp)
         ) {
             Text(
-                text = Kind.label(kind) + " 전체 ${Formatters.count(hits.size)}건",
+                text = Kind.label(kind) + " 전체 " + Formatters.count(hits.size) + "건 · 이름순",
                 style = MaterialTheme.typography.titleMedium,
                 color = AccentColor
             )
@@ -354,7 +363,7 @@ private fun AllResultsSheet(
                 contentPadding = PaddingValues(bottom = 16.dp)
             ) {
                 items(items = hits, key = { hit -> "sheet-" + hit.id }) { hit ->
-                    val phoneActions = supportsPhoneActions(hit.kind)
+                    val phoneActions = canDial(hit)
                     val kakaoAction = supportsKakao(hit.kind)
                     HitCard(
                         hit = hit,
@@ -372,6 +381,12 @@ private fun AllResultsSheet(
 
 private fun supportsPhoneActions(kind: String): Boolean =
     kind == Kind.CONTACT || kind == Kind.CALL || kind == Kind.SMS || kind == Kind.PHONE_SECTION
+
+/**
+ * 전화 · 문자 버튼을 달 수 있는 항목인가.
+ * v1.1.5: 번호(`ref`)가 없는 연락처(이메일·메모만 있는 연락처)는 버튼을 숨깁니다.
+ */
+private fun canDial(hit: Hit): Boolean = supportsPhoneActions(hit.kind) && hit.ref.isNotBlank()
 
 /** 카톡 버튼은 연락처 항목에만 달립니다(통화기록·문자는 번호만 있어 친구를 특정할 수 없음). */
 private fun supportsKakao(kind: String): Boolean = kind == Kind.CONTACT
