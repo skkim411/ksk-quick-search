@@ -153,6 +153,13 @@ internal object Sql {
         LIMIT ?
     """
 
+    /** 메모리 프리로드: 전체 색인을 한 번에 읽습니다(정렬 불필요). */
+    const val HITS_ALL = HIT_COLUMNS + """
+               0 AS rk
+        FROM entries e
+        LEFT JOIN stats s ON s.kind = e.kind AND s.source_key = e.source_key
+    """
+
     const val COUNTS_BY_KIND = """
         SELECT kind, COUNT(*) AS cnt FROM entries GROUP BY kind
     """

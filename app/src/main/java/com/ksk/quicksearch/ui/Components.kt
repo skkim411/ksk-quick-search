@@ -81,19 +81,19 @@ fun SearchField(
 ) {
     Row(
         modifier = modifier
-            .height(54.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .height(46.dp)
+            .clip(RoundedCornerShape(14.dp))
             .background(CardColor)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             painter = painterResource(id = R.drawable.ic_search),
             contentDescription = null,
             tint = AccentColor,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(17.dp)
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) {
                 Text(
@@ -132,15 +132,24 @@ fun SearchField(
 }
 
 @Composable
-fun SectionHeader(title: String, total: Int) {
+fun SectionHeader(title: String, total: Int, kind: String? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 14.dp, bottom = 6.dp, start = 4.dp),
+            .padding(top = 10.dp, bottom = 5.dp, start = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("•", style = MaterialTheme.typography.titleMedium, color = AccentColor)
-        Spacer(Modifier.width(6.dp))
+        if (kind != null) {
+            Icon(
+                painter = painterResource(id = kindIcon(kind)),
+                contentDescription = Kind.label(kind),
+                tint = AccentColor,
+                modifier = Modifier.size(13.dp)
+            )
+        } else {
+            Text("•", style = MaterialTheme.typography.titleMedium, color = AccentColor)
+        }
+        Spacer(Modifier.width(5.dp))
         Text(title, style = MaterialTheme.typography.labelLarge, color = AccentColor)
         Spacer(Modifier.width(6.dp))
         Text(
@@ -151,19 +160,32 @@ fun SectionHeader(title: String, total: Int) {
     }
 }
 
+/** 결과 종류를 한눈에 구분하는 아이콘. */
+fun kindIcon(kind: String): Int = when (kind) {
+    Kind.NOTION -> R.drawable.ic_notion
+    Kind.DRIVE -> R.drawable.ic_drive
+    Kind.CONTACT -> R.drawable.ic_contact
+    Kind.FILE -> R.drawable.ic_file
+    Kind.SMS -> R.drawable.ic_sms
+    Kind.CALL -> R.drawable.ic_call
+    Kind.PHONE_SECTION -> R.drawable.ic_phone
+    else -> R.drawable.ic_search
+}
+
 @Composable
 fun KindMark(kind: String) {
     Box(
         modifier = Modifier
-            .size(34.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .size(27.dp)
+            .clip(RoundedCornerShape(8.dp))
             .background(ChipColor),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = Kind.mark(kind),
-            style = MaterialTheme.typography.labelMedium,
-            color = if (kind == Kind.NOTION) AccentColor else TextSub
+        Icon(
+            painter = painterResource(id = kindIcon(kind)),
+            contentDescription = Kind.label(kind),
+            tint = if (kind == Kind.NOTION) AccentColor else TextSub,
+            modifier = Modifier.size(15.dp)
         )
     }
 }
@@ -187,14 +209,14 @@ fun HitCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(CardColor)
             .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 13.dp),
+            .padding(horizontal = 11.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         KindMark(hit.kind)
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 text = hit.title.ifBlank { "(제목 없음)" },
@@ -216,13 +238,13 @@ fun HitCard(
             }
         }
         if (onCall != null) {
-            IconAction(R.drawable.ic_phone, "전화 걸기", onCall, tint = AccentColor, boxSize = 34, iconSize = 18)
+            IconAction(R.drawable.ic_phone, "전화 걸기", onCall, tint = AccentColor, boxSize = 30, iconSize = 16)
         }
         if (onSms != null) {
-            IconAction(R.drawable.ic_message, "문자 보내기", onSms, tint = AccentColor, boxSize = 34, iconSize = 18)
+            IconAction(R.drawable.ic_sms, "문자 보내기", onSms, tint = AccentColor, boxSize = 30, iconSize = 16)
         }
         if (onCall == null && onSms == null && showOpenIcon) {
-            IconAction(R.drawable.ic_open, "열기", onClick, tint = TextSub, boxSize = 34, iconSize = 16)
+            IconAction(R.drawable.ic_open, "열기", onClick, tint = TextSub, boxSize = 30, iconSize = 14)
         }
     }
 }
@@ -235,7 +257,7 @@ fun SeeAllPill(label: String, accent: Boolean, onClick: () -> Unit) {
             .clip(RoundedCornerShape(50))
             .background(if (accent) AccentColor else ChipColor)
             .clickable { onClick() }
-            .padding(vertical = 12.dp),
+            .padding(vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(

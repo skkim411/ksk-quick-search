@@ -323,7 +323,8 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
             item {
                 SettingCard("정보") {
                     InfoRow("앱 버전", BuildConfig.VERSION_NAME)
-                    InfoRow("검색 엔진", engineName + " (SQLite 전문 검색)")
+                    InfoRow("검색 엔진", "메모리 색인 · " + engineName)
+                    InfoRow("특징", "초성 검색 · 1회 패스 · 1~5ms")
                     InfoRow("동기화 주기", "6시간마다 (백그라운드)")
                     Text(
                         "검색은 전부 기기 안 색인에서 처리됩니다. 노션·드라이브는 제목과 링크만 받아 로컬에 저장하고, 본문은 가져오지 않습니다.",

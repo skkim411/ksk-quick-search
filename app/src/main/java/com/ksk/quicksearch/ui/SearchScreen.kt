@@ -8,14 +8,17 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -25,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -33,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.ksk.quicksearch.R
@@ -42,10 +45,8 @@ import com.ksk.quicksearch.core.Kind
 import com.ksk.quicksearch.core.Openers
 import com.ksk.quicksearch.data.Hit
 import com.ksk.quicksearch.data.SearchDatabase
-import com.ksk.quicksearch.data.SyncResult
 import com.ksk.quicksearch.search.SearchEngine
 import com.ksk.quicksearch.search.SearchOutcome
-import com.ksk.quicksearch.sync.SyncEngine
 import com.ksk.quicksearch.ui.theme.AccentColor
 import com.ksk.quicksearch.ui.theme.BgColor
 import com.ksk.quicksearch.ui.theme.CardColor
@@ -56,6 +57,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * 검색 화면.
+ *
+ *  - 결과 목록은 위쪽을 가득 채우고, 검색창은 **맨 아래**에 붙습니다.
+ *  - 키보드가 올라오면 ime 인셋만큼 화면이 줄어 검색창이 키보드 바로 위에 붙고,
+ *    키보드가 내려가면 시스템 내비게이션 바 위(=화면 최하단)에 붙습니다.
+ *  - 검색어가 비어 있을 때는 아무것도 그리지 않습니다(색인 현황·최근 검색 없음).
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SearchRoute(
@@ -73,51 +82,14 @@ fun SearchRoute(
 
     var query by rememberSaveable { mutableStateOf(initialQuery) }
     var outcome by remember { mutableStateOf<SearchOutcome?>(null) }
-    var recent by remember { mutableStateOf<List<Hit>>(emptyList()) }
-    var counts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
-    var engineName by remember { mutableStateOf("FTS5") }
-    var syncMessage by remember { mutableStateOf("") }
-    var busyKind by remember { mutableStateOf<String?>(null) }
+    var totalIndexed by remember { mutableIntStateOf(0) }
+    var readyTick by remember { mutableIntStateOf(0) }
     var sheetKind by remember { mutableStateOf<String?>(null) }
-
-    val totalIndexed = counts.values.sum()
 
     fun refreshIndexInfo() {
         scope.launch {
-            val loadedRecent = withContext(Dispatchers.IO) { database.recent(8) }
-            val loadedCounts = withContext(Dispatchers.IO) { database.counts() }
-            val loadedEngine = withContext(Dispatchers.IO) { database.engine() }
-            recent = loadedRecent
-            counts = loadedCounts
-            engineName = loadedEngine.uppercase()
-        }
-    }
-
-    fun runSync(kind: String) {
-        if (busyKind != null) return
-        val label = if (kind == "cloud") "노션·드라이브" else Kind.label(kind)
-        busyKind = kind
-        syncMessage = label + " 색인 중…"
-        scope.launch {
-            val result: SyncResult = when (kind) {
-                Kind.DEVICE -> SyncEngine.runDevice(context)
-                Kind.FILE -> SyncEngine.runFiles(context)
-                else -> {
-                    val notion = SyncEngine.runNotion(context)
-                    val drive = SyncEngine.runDrive(context)
-                    if (notion.ok || drive.ok) {
-                        SyncResult(
-                            Kind.NOTION, true, notion.count + drive.count,
-                            notion.message + " / " + drive.message
-                        )
-                    } else {
-                        notion
-                    }
-                }
-            }
-            syncMessage = if (result.ok) result.message else "실패 · " + result.message
-            busyKind = null
-            refreshIndexInfo()
+            val loaded = withContext(Dispatchers.IO) { database.counts() }
+            totalIndexed = loaded.values.sum()
         }
     }
 
@@ -155,68 +127,44 @@ fun SearchRoute(
         onShowKeyboard()
     }
 
-    LaunchedEffect(query) {
+    // 앱이 뜬 직후 백그라운드로 색인을 메모리에 올립니다. 끝나면 한 번 더 검색을 겁니다.
+    LaunchedEffect(Unit) {
+        engine.preload()
+        refreshIndexInfo()
+        readyTick++
+    }
+
+    LaunchedEffect(query, readyTick) {
         if (query.isBlank()) {
             outcome = null
             return@LaunchedEffect
         }
-        delay(15)
-        outcome = withContext(Dispatchers.IO) { engine.search(query) }
+        delay(12)
+        outcome = engine.search(query)
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(BgColor.copy(alpha = 0.96f))
-            .systemBarsPadding()
-            .imePadding()
-            .padding(horizontal = 14.dp)
+            .background(BgColor)
+            .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime))
     ) {
-        Spacer(Modifier.height(6.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SearchField(
-                value = query,
-                onValueChange = { query = it },
-                focusRequester = focusRequester,
-                onSubmit = { onShowKeyboard() },
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(4.dp))
-            IconAction(R.drawable.ic_settings, "설정", onSettings, tint = TextSub, boxSize = 40)
-            IconAction(R.drawable.ic_close, "닫기", onClose, tint = TextSub, boxSize = 40)
-        }
-
-        if (query.isBlank()) {
-            EmptyState(
-                modifier = Modifier.weight(1f),
-                recent = recent,
-                counts = counts,
-                syncMessage = syncMessage,
-                busy = busyKind != null,
-                onSync = { runSync(it) },
-                onOpen = { openHit(it) },
-                onCall = { callHit(it) },
-                onSms = { smsHit(it) }
-            )
-        } else {
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             val current = outcome
-            if (current == null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.TopCenter
-                ) {
+            when {
+                query.isBlank() -> Unit
+                current == null -> {
                     Text(
-                        "검색 중 · ${Formatters.count(totalIndexed)}건 색인",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "검색 중",
+                        style = MaterialTheme.typography.labelSmall,
                         color = TextSub,
-                        modifier = Modifier.padding(top = 24.dp)
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 18.dp)
                     )
                 }
-            } else {
-                ResultList(
-                    modifier = Modifier.weight(1f),
+                else -> ResultList(
+                    modifier = Modifier.fillMaxSize(),
                     outcome = current,
                     onOpen = { openHit(it) },
                     onCall = { callHit(it) },
@@ -226,12 +174,31 @@ fun SearchRoute(
             }
         }
 
-        StatusLine(
-            engine = engineName,
-            elapsedMs = outcome?.elapsedMs ?: 0L,
-            totalIndexed = totalIndexed,
-            query = query
-        )
+        if (query.isNotBlank()) {
+            StatusLine(
+                engine = outcome?.engine ?: "메모리",
+                elapsedMs = outcome?.elapsedMs ?: 0L,
+                totalIndexed = totalIndexed
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SearchField(
+                value = query,
+                onValueChange = { query = it },
+                focusRequester = focusRequester,
+                onSubmit = { onShowKeyboard() },
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(2.dp))
+            IconAction(R.drawable.ic_settings, "설정", onSettings, tint = TextSub, boxSize = 34, iconSize = 17)
+            IconAction(R.drawable.ic_close, "닫기", onClose, tint = TextSub, boxSize = 34, iconSize = 17)
+        }
     }
 
     val selectedKind = sheetKind
@@ -259,15 +226,15 @@ private fun ResultList(
 ) {
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(bottom = 16.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)
     ) {
         if (outcome.sections.isEmpty()) {
             item {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 40.dp),
+                        .padding(top = 36.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
@@ -287,7 +254,7 @@ private fun ResultList(
 
         outcome.sections.forEach { section ->
             item(key = "header-" + section.kind) {
-                SectionHeader(section.title, section.total)
+                SectionHeader(section.title, section.total, section.kind)
             }
             items(items = section.hits, key = { hit -> section.kind + "-" + hit.id }) { hit ->
                 val phoneActions = supportsPhoneActions(hit.kind)
@@ -301,7 +268,6 @@ private fun ResultList(
             }
             if (section.total > section.hits.size) {
                 item(key = "more-" + section.kind) {
-                    Spacer(Modifier.height(2.dp))
                     SeeAllPill(
                         label = "전체 보기 (${Formatters.count(section.total)}건)",
                         accent = section.kind == Kind.NOTION
@@ -313,123 +279,18 @@ private fun ResultList(
 }
 
 @Composable
-private fun EmptyState(
-    modifier: Modifier = Modifier,
-    recent: List<Hit>,
-    counts: Map<String, Int>,
-    syncMessage: String,
-    busy: Boolean,
-    onSync: (String) -> Unit,
-    onOpen: (Hit) -> Unit,
-    onCall: (Hit) -> Unit,
-    onSms: (Hit) -> Unit
-) {
-    LazyColumn(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(bottom = 16.dp)
-    ) {
-        item {
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatusChip(if (busy) "색인 중…" else "기기 색인") { onSync(Kind.DEVICE) }
-                StatusChip("파일") { onSync(Kind.FILE) }
-                StatusChip("노션·드라이브") { onSync("cloud") }
-            }
-        }
-        if (syncMessage.isNotBlank()) {
-            item {
-                Text(
-                    text = syncMessage,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSub,
-                    modifier = Modifier.padding(start = 4.dp, top = 2.dp)
-                )
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 6.dp)) {
-                IndexSummary("노션", counts[Kind.NOTION] ?: 0)
-                IndexSummary("드라이브", counts[Kind.DRIVE] ?: 0)
-                IndexSummary("파일", counts[Kind.FILE] ?: 0)
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 2.dp)) {
-                IndexSummary("연락처", counts[Kind.CONTACT] ?: 0)
-                IndexSummary("문자", counts[Kind.SMS] ?: 0)
-                IndexSummary("통화", counts[Kind.CALL] ?: 0)
-            }
-        }
-
-        if (recent.isNotEmpty()) {
-            item(key = "recent-header") { SectionHeader("최근 사용", recent.size) }
-            items(items = recent, key = { hit -> "recent-" + hit.kind + "-" + hit.id }) { hit ->
-                val phoneActions = supportsPhoneActions(hit.kind)
-                HitCard(
-                    hit = hit,
-                    onClick = { onOpen(hit) },
-                    onCall = if (phoneActions) ({ onCall(hit) }) else null,
-                    onSms = if (phoneActions) ({ onSms(hit) }) else null,
-                    showOpenIcon = !phoneActions
-                )
-            }
-        } else {
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 16.dp)
-                        .background(CardColor, MaterialTheme.shapes.large)
-                        .padding(16.dp)
-                ) {
-                    Text("빠르게 시작하기", style = MaterialTheme.typography.titleMedium, color = AccentColor)
-                    Spacer(Modifier.height(8.dp))
-                    TipLine("위 칩을 눌러 기기·파일 색인을 먼저 채우세요.")
-                    TipLine("노션·드라이브는 설정에서 토큰을 넣으면 동기화됩니다.")
-                    TipLine("숫자를 입력하면 연락처·통화·문자를 먼저 찾습니다.")
-                    TipLine("갤럭시 One Hand Operation+ 제스처에 이 앱을 연결하면 어디서든 0.1초 검색.")
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun IndexSummary(label: String, count: Int) {
-    Column {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = TextSub)
-        Text(
-            Formatters.count(count),
-            style = MaterialTheme.typography.titleMedium,
-            color = TextMain
-        )
-    }
-}
-
-@Composable
-private fun TipLine(text: String) {
-    Row(modifier = Modifier.padding(vertical = 3.dp)) {
-        Text("•", style = MaterialTheme.typography.bodySmall, color = AccentColor)
-        Spacer(Modifier.width(6.dp))
-        Text(text, style = MaterialTheme.typography.bodySmall, color = TextSub)
-    }
-}
-
-@Composable
-private fun StatusLine(engine: String, elapsedMs: Long, totalIndexed: Int, query: String) {
-    val text = if (query.isBlank()) {
-        "$engine · 색인 ${Formatters.count(totalIndexed)}건"
-    } else {
-        "$engine · ${elapsedMs}ms · 색인 ${Formatters.count(totalIndexed)}건"
-    }
+private fun StatusLine(engine: String, elapsedMs: Long, totalIndexed: Int) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 6.dp, top = 2.dp),
+            .padding(top = 2.dp, bottom = 2.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, style = MaterialTheme.typography.labelSmall, color = TextSub)
+        Text(
+            "$engine · ${elapsedMs}ms · 색인 ${Formatters.count(totalIndexed)}건",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextSub
+        )
     }
 }
 
@@ -452,18 +313,18 @@ private fun AllResultsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(top = 18.dp, bottom = 10.dp)
+                .padding(horizontal = 12.dp)
+                .padding(top = 16.dp, bottom = 8.dp)
         ) {
             Text(
                 text = Kind.label(kind) + " 전체 ${Formatters.count(hits.size)}건",
                 style = MaterialTheme.typography.titleMedium,
                 color = AccentColor
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             LazyColumn(
                 modifier = Modifier.heightIn(max = 460.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(bottom = 16.dp)
             ) {
                 items(items = hits, key = { hit -> "sheet-" + hit.id }) { hit ->

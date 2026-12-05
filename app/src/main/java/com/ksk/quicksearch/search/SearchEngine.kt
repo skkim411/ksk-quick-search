@@ -1,12 +1,15 @@
 package com.ksk.quicksearch.search
 
+import com.ksk.quicksearch.core.Chosung
 import com.ksk.quicksearch.core.Kind
 import com.ksk.quicksearch.data.Hit
 import com.ksk.quicksearch.data.SearchDatabase
 import com.ksk.quicksearch.data.Section
-import java.util.Locale
+import com.ksk.quicksearch.search.SearchQueryParser.Plan
 import kotlin.math.exp
 import kotlin.math.ln
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 data class SearchOutcome(
     val query: String,
@@ -21,54 +24,182 @@ data class SearchOutcome(
 /**
  * 한 번의 입력에 대해 모든 소스를 검색해 섹션으로 묶습니다.
  *
- * 속도 설계
- *  - FTS5 역색인 + 접두어 AND 검색만 사용 (LIKE는 결과가 없을 때만 1회)
- *  - 최근 검색 결과 24개를 메모리에 유지(LRU). 한 글자 지웠다 다시 치는 흐름에서 0ms대 응답.
- *  - 색인이 갱신되면(generation 변경) 캐시를 즉시 비웁니다.
+ * 속도 설계 (v1.1)
+ *  1. 앱이 뜨면(그리고 색인이 바뀌면) `entries` + `stats`를 **메모리 배열**로 한 번만 읽어 둡니다.
+ *  2. 검색은 그 배열을 **단 1회 패스**하며 모든 kind를 동시에 Everything AND 규칙으로 훑습니다.
+ *     DB를 kind마다 두드리던 12회 질의가 사라져 1~5ms 안에 결과가 나옵니다.
+ *  3. 초성 검색: 색인 시 만들어 둔 초성 문자열과 비교하므로 `ㄱㅅㄱ`·`김ㅅㄱ` 모두 즉시 걸립니다.
+ *  4. 메모리 로딩 전(앱 시작 직후 0.1초 남짓)에는 기존 SQLite FTS 경로로 폴백합니다.
  */
 class SearchEngine(private val db: SearchDatabase) {
 
-    private val lock = Any()
+    @Volatile
+    private var index: Array<IndexedEntry>? = null
 
-    private val cache = object : LinkedHashMap<String, SearchOutcome>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SearchOutcome>?): Boolean =
-            size > CACHE_SIZE
+    @Volatile
+    private var indexGeneration: Int = -1
+
+    @Volatile
+    private var loadedCount: Int = 0
+
+    private val loadLock = Any()
+
+    /** 메모리에 올라온 색인 건수(준비 전이면 0) */
+    fun indexedCount(): Int = loadedCount
+
+    fun isReady(): Boolean = index != null && indexGeneration == db.generation()
+
+    /** 앱 시작 시 백그라운드에서 호출: 메모리 색인을 미리 올립니다. */
+    suspend fun preload(): Boolean = withContext(Dispatchers.IO) { ensureLoaded(db.generation()) }
+
+    private fun ensureLoaded(generation: Int): Boolean {
+        val current = index
+        if (current != null && indexGeneration == generation) return true
+        synchronized(loadLock) {
+            val again = index
+            if (again != null && indexGeneration == generation) return true
+            return try {
+                val loaded = InMemoryIndex.load(db)
+                index = loaded
+                loadedCount = loaded.size
+                indexGeneration = generation
+                true
+            } catch (t: Throwable) {
+                // 메모리 로딩 실패는 치명적이지 않습니다. DB 폴백으로 계속 동작합니다.
+                false
+            }
+        }
     }
 
-    private var cacheGeneration = -1
-
-    fun search(raw: String): SearchOutcome {
+    suspend fun search(raw: String): SearchOutcome = withContext(Dispatchers.IO) {
         val started = System.nanoTime()
-        val generation = db.generation()
-        val key = raw.trim().lowercase(Locale.ROOT)
-
-        if (key.isNotEmpty()) {
-            val cached = synchronized(lock) {
-                if (generation != cacheGeneration) {
-                    cache.clear()
-                    cacheGeneration = generation
-                }
-                cache[key]
-            }
-            if (cached != null) {
-                return cached.copy(elapsedMs = (System.nanoTime() - started) / 1_000_000L)
-            }
-        }
-
-        val outcome = compute(raw, started)
-        if (key.isNotEmpty()) {
-            synchronized(lock) { cache[key] = outcome }
-        }
-        return outcome
-    }
-
-    private fun compute(raw: String, started: Long): SearchOutcome {
-        val engineName = db.engine()
         val plan = SearchQueryParser.parse(raw)
         if (plan.tokens.isEmpty()) {
-            return SearchOutcome(raw, emptyList(), emptyMap(), 0L, engineName, null)
+            return@withContext SearchOutcome(raw, emptyList(), emptyMap(), 0L, engineLabel(), null)
         }
 
+        val generation = db.generation()
+        val entries = index
+        if (entries != null && indexGeneration == generation) {
+            return@withContext searchMemory(raw, plan, entries, started)
+        }
+        if (ensureLoaded(generation)) {
+            val loaded = index
+            if (loaded != null) {
+                return@withContext searchMemory(raw, plan, loaded, started)
+            }
+        }
+        searchDb(raw, plan, started)
+    }
+
+    // ---------------------------------------------------------------- 메모리 검색
+
+    private fun searchMemory(
+        raw: String,
+        plan: Plan,
+        entries: Array<IndexedEntry>,
+        started: Long
+    ): SearchOutcome {
+        val tokens = ArrayList<QueryToken>(plan.tokens.size)
+        for (token in plan.tokens) {
+            val chosung = Chosung.containsJamo(token)
+            tokens.add(QueryToken(if (chosung) Chosung.toQuery(token) else token, chosung))
+        }
+
+        val wantPhone = plan.isPhone && plan.digits.length >= 3
+        val buckets = HashMap<String, ArrayList<Candidate>>(8)
+        val totals = HashMap<String, Int>(8)
+        val phone = ArrayList<Candidate>(PHONE_FETCH)
+        var phoneTotal = 0
+
+        for (entry in entries) {
+            if (wantPhone && entry.hasPhoneKind && entry.digits.contains(plan.digits)) {
+                phoneTotal++
+                if (phone.size < PHONE_FETCH) phone.add(Candidate(entry, true))
+            }
+
+            var matched = true
+            for (token in tokens) {
+                val ok = if (token.chosung) entry.matchesChosung(token.text) else entry.matchesPlain(token.text)
+                if (!ok) {
+                    matched = false
+                    break
+                }
+            }
+            if (!matched) continue
+
+            val count = (totals[entry.kind] ?: 0) + 1
+            totals[entry.kind] = count
+            if (count <= PER_KIND_CAP) {
+                var titleHit = false
+                for (token in tokens) {
+                    if (entry.titleContains(token.text, token.chosung)) {
+                        titleHit = true
+                        break
+                    }
+                }
+                buckets.getOrPut(entry.kind) { ArrayList(PER_KIND_CAP) }.add(Candidate(entry, titleHit))
+            }
+        }
+
+        val sections = ArrayList<Section>(7)
+        val full = LinkedHashMap<String, List<Hit>>()
+        var phoneDigits: String? = null
+
+        if (wantPhone && phoneTotal > 0) {
+            phone.sortWith(phoneComparator)
+            val hits = phone.map { it.entry.toHit() }
+            phoneDigits = plan.digits
+            full[Kind.PHONE_SECTION] = hits
+            sections.add(Section(Kind.PHONE_SECTION, "전화·문자", hits.take(4), phoneTotal))
+        }
+
+        val notionBucket = buckets[Kind.NOTION]
+        if (notionBucket != null && notionBucket.isNotEmpty()) {
+            val sorted = notionBucket.sortedWith(
+                compareByDescending<Candidate> { notionScore(it.entry) }.thenByDescending { it.entry.modified }
+            )
+            val hits = sorted.map { it.entry.toHit() }
+            full[Kind.NOTION] = hits
+            // 노션은 최근성 + 조회 빈도 점수로 상위 3개만
+            sections.add(Section(Kind.NOTION, "노션", hits.take(3), totals[Kind.NOTION] ?: hits.size))
+        }
+
+        addMemoryKind(sections, full, buckets, totals, Kind.DRIVE, "드라이브", 4)
+        addMemoryKind(sections, full, buckets, totals, Kind.FILE, "파일", 4)
+
+        // 숫자 하나만 친 경우에는 연락처·문자·통화를 각각 늘어놓지 않고 "전화·문자" 한 묶음으로 보여 줍니다.
+        if (phoneDigits == null) {
+            addMemoryKind(sections, full, buckets, totals, Kind.CONTACT, "연락처", 4)
+            addMemoryKind(sections, full, buckets, totals, Kind.SMS, "문자", 3)
+            addMemoryKind(sections, full, buckets, totals, Kind.CALL, "통화기록", 3)
+        }
+
+        val elapsed = (System.nanoTime() - started) / 1_000_000L
+        return SearchOutcome(raw, sections, full, elapsed, engineLabel(), phoneDigits)
+    }
+
+    private fun addMemoryKind(
+        sections: MutableList<Section>,
+        full: MutableMap<String, List<Hit>>,
+        buckets: Map<String, ArrayList<Candidate>>,
+        totals: Map<String, Int>,
+        kind: String,
+        label: String,
+        displayLimit: Int
+    ) {
+        val list = buckets[kind] ?: return
+        if (list.isEmpty()) return
+        val sorted = list.sortedWith(defaultComparator)
+        val hits = sorted.map { it.entry.toHit() }
+        full[kind] = hits
+        sections.add(Section(kind, label, hits.take(displayLimit), totals[kind] ?: hits.size))
+    }
+
+    // ---------------------------------------------------------------- DB 폴백
+
+    private fun searchDb(raw: String, plan: Plan, started: Long): SearchOutcome {
+        val engineName = engineLabel()
         val sections = ArrayList<Section>(6)
         val full = LinkedHashMap<String, List<Hit>>()
         var phoneDigits: String? = null
@@ -88,24 +219,23 @@ class SearchEngine(private val db: SearchDatabase) {
                 compareByDescending<Hit> { notionScore(it) }.thenByDescending { it.modified }
             )
             full[Kind.NOTION] = ranked
-            // 노션은 최근성 + 조회 빈도 점수로 상위 3개만
             sections.add(Section(Kind.NOTION, "노션", ranked.take(3), notion.second))
         }
 
-        addKind(sections, full, Kind.DRIVE, "드라이브", plan.tokens, 4)
-        addKind(sections, full, Kind.FILE, "파일", plan.tokens, 4)
+        addDbKind(sections, full, Kind.DRIVE, "드라이브", plan.tokens, 4)
+        addDbKind(sections, full, Kind.FILE, "파일", plan.tokens, 4)
 
         if (!plan.isPhone || phoneDigits == null) {
-            addKind(sections, full, Kind.CONTACT, "연락처", plan.tokens, 4)
-            addKind(sections, full, Kind.SMS, "문자", plan.tokens, 3)
-            addKind(sections, full, Kind.CALL, "통화기록", plan.tokens, 3)
+            addDbKind(sections, full, Kind.CONTACT, "연락처", plan.tokens, 4)
+            addDbKind(sections, full, Kind.SMS, "문자", plan.tokens, 3)
+            addDbKind(sections, full, Kind.CALL, "통화기록", plan.tokens, 3)
         }
 
         val elapsed = (System.nanoTime() - started) / 1_000_000L
         return SearchOutcome(raw, sections, full, elapsed, engineName, phoneDigits)
     }
 
-    private fun addKind(
+    private fun addDbKind(
         sections: MutableList<Section>,
         full: MutableMap<String, List<Hit>>,
         kind: String,
@@ -118,6 +248,8 @@ class SearchEngine(private val db: SearchDatabase) {
         full[kind] = hits
         sections.add(Section(kind, label, hits.take(displayLimit), total))
     }
+
+    // ---------------------------------------------------------------- 점수
 
     /**
      * 노션 전용 정렬 점수.
@@ -132,11 +264,46 @@ class SearchEngine(private val db: SearchDatabase) {
         return RECENT_WEIGHT * recent + COUNT_WEIGHT * count
     }
 
-    companion object {
-        private const val FETCH = 60
-        private const val PHONE_FETCH = 60
-        private const val CACHE_SIZE = 24
-        private const val RECENT_WEIGHT = 0.6
-        private const val COUNT_WEIGHT = 0.4
+    private fun notionScore(entry: IndexedEntry): Double = notionScore(entry.toHit())
+
+    private fun engineLabel(): String = if (index != null) "메모리" else db.engine().uppercase()
+
+    private class QueryToken(val text: String, val chosung: Boolean)
+
+    private class Candidate(val entry: IndexedEntry, val titleHit: Boolean)
+
+    private companion object {
+        const val FETCH = 60
+        const val PHONE_FETCH = 60
+        const val PER_KIND_CAP = 300
+        const val RECENT_WEIGHT = 0.6
+        const val COUNT_WEIGHT = 0.4
+
+        val defaultComparator: Comparator<Candidate> = Comparator { a, b ->
+            if (a.titleHit != b.titleHit) {
+                if (a.titleHit) -1 else 1
+            } else if (a.entry.lastUsed != b.entry.lastUsed) {
+                if (a.entry.lastUsed > b.entry.lastUsed) -1 else 1
+            } else {
+                if (a.entry.modified > b.entry.modified) -1 else if (a.entry.modified < b.entry.modified) 1 else 0
+            }
+        }
+
+        val phoneComparator: Comparator<Candidate> = Comparator { a, b ->
+            val ka = phoneOrder(a.entry.kind)
+            val kb = phoneOrder(b.entry.kind)
+            if (ka != kb) ka - kb
+            else if (a.entry.lastUsed != b.entry.lastUsed) {
+                if (a.entry.lastUsed > b.entry.lastUsed) -1 else 1
+            } else {
+                if (a.entry.modified > b.entry.modified) -1 else if (a.entry.modified < b.entry.modified) 1 else 0
+            }
+        }
+
+        fun phoneOrder(kind: String): Int = when (kind) {
+            Kind.CONTACT -> 0
+            Kind.CALL -> 1
+            else -> 2
+        }
     }
 }

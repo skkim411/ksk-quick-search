@@ -26,6 +26,15 @@ class SearchDatabase private constructor(context: Context) :
     @Volatile
     private var generation = 0
 
+    init {
+        // 색인 쓰기(동기화)와 검색 읽기가 서로를 막지 않도록 WAL 모드를 켭니다.
+        try {
+            setWriteAheadLoggingEnabled(true)
+        } catch (t: Throwable) {
+            // WAL을 지원하지 않는 기기에서는 기본 모드로 동작합니다.
+        }
+    }
+
     fun generation(): Int = generation
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -218,6 +227,13 @@ class SearchDatabase private constructor(context: Context) :
             hits.size
         }
         return hits to maxOf(total, hits.size)
+    }
+
+    /** 메모리 색인 프리로드용: entries 전체 + stats를 한 번에 읽습니다. */
+    fun allHits(): List<Hit> = try {
+        readableDatabase.rawQuery(Sql.HITS_ALL, null).use { cursor -> readHits(cursor) }
+    } catch (t: RuntimeException) {
+        emptyList()
     }
 
     fun recent(limit: Int): List<Hit> = try {
