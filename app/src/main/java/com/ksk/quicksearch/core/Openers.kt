@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.ContactsContract
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.core.content.FileProvider
@@ -31,6 +32,30 @@ object Openers {
         return start(context, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$cleaned")))
     }
 
+    /**
+     * 연락처 앱의 **해당 연락처 상세 화면**을 엽니다(연락처 카드를 눌렀을 때).
+     *
+     * 색인의 sourceKey는 `contact:<contactId>:<숫자만>` 형태라 가운데 숫자를 뽑아
+     * `content://com.android.contacts/contacts/<id>`를 ACTION_VIEW로 엽니다.
+     * 연락처 앱이 없거나 열지 못하면 전화 걸기([dial])로 넘어갑니다.
+     */
+    fun contact(context: Context, sourceKey: String, number: String): Boolean {
+        val contactId = contactIdOf(sourceKey)
+        if (contactId != null) {
+            val uri = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI, contactId)
+            if (tryStart(context, Intent(Intent.ACTION_VIEW, uri))) return true
+        }
+        return dial(context, number)
+    }
+
+    /** `contact:4821:01012345678` → "4821". 연락처 id로 쓸 수 있는 숫자가 없으면 null. */
+    fun contactIdOf(sourceKey: String): String? {
+        val value = sourceKey.trim()
+        val parts = value.split(':')
+        val candidate = if (parts.size >= 2 && parts[0] == "contact") parts[1].trim() else value
+        return if (candidate.isNotEmpty() && candidate.all { it.isDigit() }) candidate else null
+    }
+
     fun url(context: Context, link: String): Boolean {
         if (link.isBlank()) return false
         return start(context, Intent(Intent.ACTION_VIEW, Uri.parse(link)))
@@ -42,6 +67,7 @@ object Openers {
      *  ① 연락처에 카톡 연동 행이 있으면(`kakaoDataUri`) 그 채팅방을 바로 엽니다.
      *  ② 연동이 없거나 열지 못하면 이름(없으면 번호)을 클립보드에 복사해 두고 카카오톡을 실행합니다.
      *     카톡 친구 검색창에 붙여넣으면 바로 찾을 수 있습니다.
+     *     v1.1.3부터는 접근성 서비스(KakaoAssistService)를 켜 두면 이 이름이 검색창에 자동으로 들어갑니다.
      */
     fun kakao(context: Context, name: String, number: String, kakaoDataUri: String): Boolean {
         val target = kakaoUriOrNull(kakaoDataUri)
@@ -60,6 +86,9 @@ object Openers {
         val label = name.trim().ifEmpty { number.trim() }
         if (label.isNotEmpty()) {
             copyToClipboard(context, label)
+            // v1.1.3: 접근성 서비스가 켜져 있으면 카톡 검색창에 이 이름을 자동으로 넣어 줍니다.
+            // 15초가 지나면 저절로 사라지므로, 평소에 카톡을 열 때는 아무 일도 일어나지 않습니다.
+            KakaoPendingSearch.setPending(label)
             toast(context, "'$label' 복사됨 · 카톡에서 붙여넣으세요")
         }
         return start(context, launcher)

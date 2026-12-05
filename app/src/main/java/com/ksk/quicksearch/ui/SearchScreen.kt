@@ -101,7 +101,9 @@ fun SearchRoute(
         when (hit.kind) {
             Kind.NOTION, Kind.DRIVE -> Openers.url(context, hit.ref)
             Kind.FILE -> Openers.file(context, hit.ref, hit.extra, hit.title)
-            Kind.CONTACT, Kind.CALL, Kind.SMS -> Openers.dial(context, hit.ref)
+            // v1.1.3: 연락처 카드를 누르면 전화앱이 아니라 연락처 앱의 상세 화면을 엽니다.
+            Kind.CONTACT -> Openers.contact(context, hit.sourceKey, hit.ref)
+            Kind.CALL, Kind.SMS -> Openers.dial(context, hit.ref)
             else -> Unit
         }
     }

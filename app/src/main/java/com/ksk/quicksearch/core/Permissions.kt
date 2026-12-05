@@ -1,6 +1,7 @@
 package com.ksk.quicksearch.core
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,6 +10,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.ksk.quicksearch.access.KakaoAssistService
 
 object Permissions {
 
@@ -51,6 +53,34 @@ object Permissions {
             Uri.parse("package:" + context.packageName)
         )
         startSafely(context, intent)
+    }
+
+    /**
+     * 카톡 자동 입력 접근성 서비스([KakaoAssistService])가 켜져 있는지 확인합니다.
+     * 설정의 접근성 서비스 목록(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)에
+     * 이 앱의 서비스가 올라와 있으면 켜진 것으로 봅니다.
+     */
+    fun hasKakaoAssistAccess(context: Context): Boolean {
+        val enabled = try {
+            Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            )
+        } catch (t: Throwable) {
+            null
+        }.orEmpty()
+        if (enabled.isEmpty()) return false
+        val component = ComponentName(context, KakaoAssistService::class.java)
+        val flat = component.flattenToString()
+        return enabled.split(':').any { entry ->
+            entry.equals(flat, true) || entry.endsWith("/" + component.className, true)
+        }
+    }
+
+    /** 접근성 설정 화면을 엽니다(제조사별로 다를 수 있어 앱 정보로 대신 넘어가기도 합니다). */
+    fun openAccessibilitySettings(context: Context) {
+        if (startSafely(context, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))) return
+        openAppSettings(context)
     }
 
     private fun startSafely(context: Context, intent: Intent): Boolean {

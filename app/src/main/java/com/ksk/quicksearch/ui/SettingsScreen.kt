@@ -62,6 +62,7 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
     var stats by remember { mutableStateOf<List<IndexStat>>(emptyList()) }
     var allFiles by remember { mutableStateOf(false) }
     var deviceGranted by remember { mutableStateOf(false) }
+    var kakaoAssist by remember { mutableStateOf(false) }
     var engineName by remember { mutableStateOf("FTS5") }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf<String?>(null) }
@@ -101,6 +102,7 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
             engineName = withContext(Dispatchers.IO) { database.engine().uppercase() }
             allFiles = Permissions.hasAllFilesAccess(context)
             deviceGranted = Permissions.hasDeviceAccess(context)
+            kakaoAssist = Permissions.hasKakaoAssistAccess(context)
         }
     }
 
@@ -209,6 +211,29 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                         actionLabel = "권한 요청",
                         onAction = { permissionLauncher.launch(Permissions.runtime) }
                     )
+                }
+            }
+
+            item {
+                SettingCard("카톡 자동 입력 (접근성)") {
+                    PermissionRow(
+                        title = "카카오톡 접근성 서비스",
+                        detail = "카톡 검색창을 찾아 이름을 자동 입력",
+                        granted = kakaoAssist,
+                        actionLabel = "설정 열기",
+                        onAction = { Permissions.openAccessibilitySettings(context) }
+                    )
+                    Text(
+                        "켜 두면 퀵서치에서 카톡 버튼을 누른 뒤 15초 안에 카톡이 열릴 때, 친구 검색창을 찾아 이름을 자동으로 넣습니다. 그 밖의 때는 카톡 화면을 읽지도 건드리지도 않습니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSub
+                    )
+                    Text(
+                        "안드로이드 13 이상에서는 직접 설치한 앱의 접근성이 회색으로 막혀 있을 수 있습니다. 그때는 앱 정보 → 오른쪽 위 ⋮ → 제한된 설정 허용 을 먼저 눌러 주세요.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSub
+                    )
+                    SecondaryButton(text = "앱 정보 열기") { Permissions.openAppSettings(context) }
                 }
             }
 
