@@ -196,6 +196,10 @@ fun SearchRoute(
                 modifier = Modifier.weight(1f)
             )
             Spacer(Modifier.width(2.dp))
+            GoogleSearchButton(
+                query = query,
+                onClick = { Openers.googleSearch(context, query) }
+            )
             IconAction(R.drawable.ic_settings, "설정", onSettings, tint = TextSub, boxSize = 34, iconSize = 17)
             IconAction(R.drawable.ic_close, "닫기", onClose, tint = TextSub, boxSize = 34, iconSize = 17)
         }

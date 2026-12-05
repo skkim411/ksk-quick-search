@@ -1,6 +1,5 @@
 package com.ksk.quicksearch.search
 
-import com.ksk.quicksearch.core.Chosung
 import com.ksk.quicksearch.core.Kind
 import com.ksk.quicksearch.data.Hit
 import com.ksk.quicksearch.data.SearchDatabase
@@ -100,10 +99,9 @@ class SearchEngine(private val db: SearchDatabase) {
         entries: Array<IndexedEntry>,
         started: Long
     ): SearchOutcome {
-        val tokens = ArrayList<QueryToken>(plan.tokens.size)
-        for (token in plan.tokens) {
-            val chosung = Chosung.containsJamo(token)
-            tokens.add(QueryToken(if (chosung) Chosung.toQuery(token) else token, chosung))
+        val tokens = QueryMatcher.tokens(plan)
+        if (tokens.isEmpty()) {
+            return SearchOutcome(raw, emptyList(), emptyMap(), (System.nanoTime() - started) / 1_000_000L, engineLabel(), null)
         }
 
         val wantPhone = plan.isPhone && plan.digits.length >= 3
@@ -118,26 +116,12 @@ class SearchEngine(private val db: SearchDatabase) {
                 if (phone.size < PHONE_FETCH) phone.add(Candidate(entry, true))
             }
 
-            var matched = true
-            for (token in tokens) {
-                val ok = if (token.chosung) entry.matchesChosung(token.text) else entry.matchesPlain(token.text)
-                if (!ok) {
-                    matched = false
-                    break
-                }
-            }
-            if (!matched) continue
+            if (!QueryMatcher.matchesAll(entry, tokens)) continue
 
             val count = (totals[entry.kind] ?: 0) + 1
             totals[entry.kind] = count
             if (count <= PER_KIND_CAP) {
-                var titleHit = false
-                for (token in tokens) {
-                    if (entry.titleContains(token.text, token.chosung)) {
-                        titleHit = true
-                        break
-                    }
-                }
+                val titleHit = QueryMatcher.hitsTitle(entry, tokens)
                 buckets.getOrPut(entry.kind) { ArrayList(PER_KIND_CAP) }.add(Candidate(entry, titleHit))
             }
         }
@@ -267,8 +251,6 @@ class SearchEngine(private val db: SearchDatabase) {
     private fun notionScore(entry: IndexedEntry): Double = notionScore(entry.toHit())
 
     private fun engineLabel(): String = if (index != null) "메모리" else db.engine().uppercase()
-
-    private class QueryToken(val text: String, val chosung: Boolean)
 
     private class Candidate(val entry: IndexedEntry, val titleHit: Boolean)
 

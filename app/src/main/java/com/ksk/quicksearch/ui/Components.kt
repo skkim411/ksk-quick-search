@@ -131,6 +131,36 @@ fun SearchField(
     }
 }
 
+/**
+ * 검색어를 구글(크롬)에서 찾는 버튼. 검색바 바로 오른쪽에 둡니다.
+ * 검색어가 있으면 오렌지 원으로 강조하고, 비어 있으면 흐리게 두었다가
+ * 누르면 "검색어가 없습니다" 안내만 띄웁니다(동작은 Openers가 판단).
+ */
+@Composable
+fun GoogleSearchButton(
+    query: String,
+    onClick: () -> Unit,
+    boxSize: Int = 34,
+    iconSize: Int = 17
+) {
+    val active = query.isNotBlank()
+    Box(
+        modifier = Modifier
+            .size(boxSize.dp)
+            .clip(CircleShape)
+            .background(if (active) AccentColor else Color.Transparent)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = painterResource(id = R.drawable.ic_google),
+            contentDescription = "구글에서 검색",
+            tint = if (active) Color.White else TextSub.copy(alpha = 0.4f),
+            modifier = Modifier.size(iconSize.dp)
+        )
+    }
+}
+
 @Composable
 fun SectionHeader(title: String, total: Int, kind: String? = null) {
     Row(
