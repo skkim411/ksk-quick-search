@@ -36,6 +36,7 @@
             <data android:scheme="tel" />
         </intent>
         <package android:name="notion.id" />
+        <package android:name="com.kakao.talk" />
     </queries>
 
     <application

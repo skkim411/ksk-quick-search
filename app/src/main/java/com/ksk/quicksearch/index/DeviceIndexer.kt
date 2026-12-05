@@ -1,5 +1,6 @@
 package com.ksk.quicksearch.index
 
+import android.content.ContentUris
 import android.content.Context
 import android.provider.CallLog
 import android.provider.ContactsContract
@@ -24,6 +25,9 @@ object DeviceIndexer {
     private const val MAX_CALLS = 1200
     private const val MAX_SMS = 1200
 
+    /** 카카오톡이 ContactsContract.Data에 심어 두는 행의 MIMETYPE 조각. */
+    private const val KAKAO_MIME_LIKE = "%kakao%"
+
     fun indexAll(context: Context, db: SearchDatabase): Counts {
         if (!Permissions.hasDeviceAccess(context)) return Counts(0, 0, 0)
         val contacts = indexContacts(context, db)
@@ -34,6 +38,7 @@ object DeviceIndexer {
 
     fun indexContacts(context: Context, db: SearchDatabase): Int {
         if (!Permissions.has(context, android.Manifest.permission.READ_CONTACTS)) return 0
+        val kakaoLinks = kakaoLinks(context)
         val projection = arrayOf(
             ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
@@ -67,7 +72,7 @@ object DeviceIndexer {
                         subtitle = number,
                         body = "$name $number $digits",
                         ref = number,
-                        extra = contactId.toString()
+                        extra = kakaoLinks[contactId].orEmpty()
                     )
                 )
             }
@@ -164,6 +169,55 @@ object DeviceIndexer {
     }
 
     fun digitsOf(value: String): String = value.filter { it.isDigit() }
+
+    /**
+     * 연락처별 카카오톡 채팅방 열기 URI를 모읍니다.
+     *
+     * 카카오톡은 친구 연락처마다 `ContactsContract.Data`에 자기 MIMETYPE 행
+     * (`vnd.android.cursor.item/vnd.com.kakao.talk.chat` 등)을 심어 두고, 그 행의 data URI
+     * (`content://com.android.contacts/data/<data_id>`)를 ACTION_VIEW로 열면 해당 친구와의
+     * 채팅방이 바로 열립니다. 카톡에 연동되지 않은 연락처는 값이 없습니다.
+     *
+     * 한 연락처에 chat·profile·voip 행이 함께 있을 수 있어 **chat 행을 우선**합니다.
+     */
+    private fun kakaoLinks(context: Context): Map<Long, String> {
+        val chat = HashMap<Long, String>(128)
+        val other = HashMap<Long, String>(256)
+        val projection = arrayOf(
+            ContactsContract.Data._ID,
+            ContactsContract.Data.CONTACT_ID,
+            ContactsContract.Data.MIMETYPE
+        )
+        try {
+            context.contentResolver.query(
+                ContactsContract.Data.CONTENT_URI,
+                projection,
+                ContactsContract.Data.MIMETYPE + " LIKE ?",
+                arrayOf(KAKAO_MIME_LIKE),
+                null
+            )?.use { cursor ->
+                val idxId = cursor.getColumnIndexOrThrow(ContactsContract.Data._ID)
+                val idxContact = cursor.getColumnIndexOrThrow(ContactsContract.Data.CONTACT_ID)
+                val idxMime = cursor.getColumnIndexOrThrow(ContactsContract.Data.MIMETYPE)
+                while (cursor.moveToNext()) {
+                    val contactId = cursor.getLong(idxContact)
+                    val mime = cursor.getString(idxMime).orEmpty()
+                    val uri = ContentUris.withAppendedId(
+                        ContactsContract.Data.CONTENT_URI,
+                        cursor.getLong(idxId)
+                    ).toString()
+                    val bucket = if (isChatLink(mime)) chat else other
+                    if (!bucket.containsKey(contactId)) bucket[contactId] = uri
+                }
+            }
+        } catch (t: Throwable) {
+            // 카톡 연동 조회가 실패해도 연락처 색인은 그대로 진행합니다(카톡 버튼은 복사·붙여넣기로 동작).
+        }
+        return other.apply { putAll(chat) }
+    }
+
+    /** 카톡 연동 행이 채팅방 행인지 구분합니다(프로필·보이스톡 행보다 우선). */
+    fun isChatLink(mime: String): Boolean = mime.lowercase().contains("chat")
 
     private fun callTypeLabel(type: Int): String = when (type) {
         CallLog.Calls.INCOMING_TYPE -> "수신"

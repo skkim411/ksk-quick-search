@@ -16,6 +16,9 @@ val TextMain = Color(0xFFF2F2F2)
 val TextSub = Color(0xFF9E9E9E)
 val LineColor = Color(0xFF3A3A3A)
 
+/** 카카오톡 버튼 색(카톡 노랑). */
+val KakaoColor = Color(0xFFFEE500)
+
 private val KskColorScheme = darkColorScheme(
     primary = AccentColor,
     onPrimary = Color.White,

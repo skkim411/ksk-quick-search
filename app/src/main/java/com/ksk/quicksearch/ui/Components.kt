@@ -43,6 +43,7 @@ import com.ksk.quicksearch.data.Hit
 import com.ksk.quicksearch.ui.theme.AccentColor
 import com.ksk.quicksearch.ui.theme.CardColor
 import com.ksk.quicksearch.ui.theme.ChipColor
+import com.ksk.quicksearch.ui.theme.KakaoColor
 import com.ksk.quicksearch.ui.theme.TextMain
 import com.ksk.quicksearch.ui.theme.TextSub
 
@@ -234,6 +235,7 @@ fun HitCard(
     onClick: () -> Unit,
     onCall: (() -> Unit)? = null,
     onSms: (() -> Unit)? = null,
+    onKakao: (() -> Unit)? = null,
     showOpenIcon: Boolean = true
 ) {
     Row(
@@ -272,6 +274,9 @@ fun HitCard(
         }
         if (onSms != null) {
             IconAction(R.drawable.ic_sms, "문자 보내기", onSms, tint = AccentColor, boxSize = 30, iconSize = 16)
+        }
+        if (onKakao != null) {
+            IconAction(R.drawable.ic_kakao, "카카오톡 열기", onKakao, tint = KakaoColor, boxSize = 30, iconSize = 17)
         }
         if (onCall == null && onSms == null && showOpenIcon) {
             IconAction(R.drawable.ic_open, "열기", onClick, tint = TextSub, boxSize = 30, iconSize = 14)

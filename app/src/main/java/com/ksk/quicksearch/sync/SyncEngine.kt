@@ -22,6 +22,9 @@ import kotlinx.coroutines.withContext
  */
 object SyncEngine {
 
+    /** v1.1.2: 연락처 카톡 연동 URI가 색인에 들어갔는지 표시하는 meta 키. */
+    private const val META_KAKAO_LINKS = "device.kakao.links"
+
     private fun db(context: Context): SearchDatabase = SearchDatabase.get(context)
 
     suspend fun runDevice(context: Context): SyncResult = withContext(Dispatchers.IO) {
@@ -36,6 +39,7 @@ object SyncEngine {
             database.putMeta("count.contact", counts.contacts.toString())
             database.putMeta("count.call", counts.calls.toString())
             database.putMeta("count.sms", counts.sms.toString())
+            database.putMeta(META_KAKAO_LINKS, "1")
             SyncResult(
                 Kind.DEVICE, true, counts.total,
                 "연락처 ${Formatters.count(counts.contacts)} · 통화 ${Formatters.count(counts.calls)} · 문자 ${Formatters.count(counts.sms)}"
@@ -44,6 +48,18 @@ object SyncEngine {
             database.putMeta("error.device", t.message ?: t.javaClass.simpleName)
             SyncResult(Kind.DEVICE, false, 0, t.message ?: "기기 색인 실패")
         }
+    }
+
+    /**
+     * v1.1.1까지의 색인은 연락처 `extra`에 contactId만 담고 있어 카톡 채팅방을 바로 열 수 없습니다.
+     * 앱을 열었을 때 이 표시가 없으면 기기 색인을 **한 번만** 다시 돌려 카톡 연동 URI를 채웁니다.
+     * @return 다시 색인했으면 true
+     */
+    suspend fun ensureKakaoLinks(context: Context): Boolean = withContext(Dispatchers.IO) {
+        val database = db(context)
+        if (database.getMeta(META_KAKAO_LINKS) == "1") return@withContext false
+        if (!Permissions.hasDeviceAccess(context)) return@withContext false
+        runDevice(context).ok
     }
 
     suspend fun runFiles(context: Context): SyncResult = withContext(Dispatchers.IO) {

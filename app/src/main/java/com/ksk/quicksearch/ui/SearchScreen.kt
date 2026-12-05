@@ -47,6 +47,7 @@ import com.ksk.quicksearch.data.Hit
 import com.ksk.quicksearch.data.SearchDatabase
 import com.ksk.quicksearch.search.SearchEngine
 import com.ksk.quicksearch.search.SearchOutcome
+import com.ksk.quicksearch.sync.SyncEngine
 import com.ksk.quicksearch.ui.theme.AccentColor
 import com.ksk.quicksearch.ui.theme.BgColor
 import com.ksk.quicksearch.ui.theme.CardColor
@@ -119,6 +120,17 @@ fun SearchRoute(
         Openers.sms(context, hit.ref)
     }
 
+    /**
+     * 카톡 버튼. 연락처에 카톡 연동이 있으면 채팅방을 바로 열고,
+     * 없으면 이름을 복사한 뒤 카카오톡을 실행합니다(Openers가 판단).
+     */
+    fun kakaoHit(hit: Hit) {
+        scope.launch {
+            withContext(Dispatchers.IO) { database.noteUsed(hit.kind, hit.sourceKey) }
+        }
+        Openers.kakao(context, hit.title, hit.ref, hit.extra)
+    }
+
     LaunchedEffect(resumeTick) { refreshIndexInfo() }
 
     LaunchedEffect(Unit) {
@@ -130,6 +142,8 @@ fun SearchRoute(
     // 앱이 뜬 직후 백그라운드로 색인을 메모리에 올립니다. 끝나면 한 번 더 검색을 겁니다.
     LaunchedEffect(Unit) {
         engine.preload()
+        // v1.1.2: 이전 버전 색인에는 연락처 카톡 연동 URI가 없어, 처음 한 번만 기기 색인을 다시 돌립니다.
+        if (SyncEngine.ensureKakaoLinks(context)) engine.preload()
         refreshIndexInfo()
         readyTick++
     }
@@ -169,6 +183,7 @@ fun SearchRoute(
                     onOpen = { openHit(it) },
                     onCall = { callHit(it) },
                     onSms = { smsHit(it) },
+                    onKakao = { kakaoHit(it) },
                     onSeeAll = { sheetKind = it }
                 )
             }
@@ -214,7 +229,8 @@ fun SearchRoute(
             onDismiss = { sheetKind = null },
             onOpen = { openHit(it) },
             onCall = { callHit(it) },
-            onSms = { smsHit(it) }
+            onSms = { smsHit(it) },
+            onKakao = { kakaoHit(it) }
         )
     }
 }
@@ -226,6 +242,7 @@ private fun ResultList(
     onOpen: (Hit) -> Unit,
     onCall: (Hit) -> Unit,
     onSms: (Hit) -> Unit,
+    onKakao: (Hit) -> Unit,
     onSeeAll: (String) -> Unit
 ) {
     LazyColumn(
@@ -262,11 +279,13 @@ private fun ResultList(
             }
             items(items = section.hits, key = { hit -> section.kind + "-" + hit.id }) { hit ->
                 val phoneActions = supportsPhoneActions(hit.kind)
+                val kakaoAction = supportsKakao(hit.kind)
                 HitCard(
                     hit = hit,
                     onClick = { onOpen(hit) },
                     onCall = if (phoneActions) ({ onCall(hit) }) else null,
                     onSms = if (phoneActions) ({ onSms(hit) }) else null,
+                    onKakao = if (kakaoAction) ({ onKakao(hit) }) else null,
                     showOpenIcon = !phoneActions
                 )
             }
@@ -306,7 +325,8 @@ private fun AllResultsSheet(
     onDismiss: () -> Unit,
     onOpen: (Hit) -> Unit,
     onCall: (Hit) -> Unit,
-    onSms: (Hit) -> Unit
+    onSms: (Hit) -> Unit,
+    onKakao: (Hit) -> Unit
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -333,11 +353,13 @@ private fun AllResultsSheet(
             ) {
                 items(items = hits, key = { hit -> "sheet-" + hit.id }) { hit ->
                     val phoneActions = supportsPhoneActions(hit.kind)
+                    val kakaoAction = supportsKakao(hit.kind)
                     HitCard(
                         hit = hit,
                         onClick = { onOpen(hit) },
                         onCall = if (phoneActions) ({ onCall(hit) }) else null,
                         onSms = if (phoneActions) ({ onSms(hit) }) else null,
+                        onKakao = if (kakaoAction) ({ onKakao(hit) }) else null,
                         showOpenIcon = !phoneActions
                     )
                 }
@@ -348,3 +370,6 @@ private fun AllResultsSheet(
 
 private fun supportsPhoneActions(kind: String): Boolean =
     kind == Kind.CONTACT || kind == Kind.CALL || kind == Kind.SMS || kind == Kind.PHONE_SECTION
+
+/** 카톡 버튼은 연락처 항목에만 달립니다(통화기록·문자는 번호만 있어 친구를 특정할 수 없음). */
+private fun supportsKakao(kind: String): Boolean = kind == Kind.CONTACT

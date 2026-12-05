@@ -1,6 +1,8 @@
 package com.ksk.quicksearch.core
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -32,6 +34,45 @@ object Openers {
     fun url(context: Context, link: String): Boolean {
         if (link.isBlank()) return false
         return start(context, Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+    }
+
+    /**
+     * 카카오톡으로 연결합니다.
+     *
+     *  ① 연락처에 카톡 연동 행이 있으면(`kakaoDataUri`) 그 채팅방을 바로 엽니다.
+     *  ② 연동이 없거나 열지 못하면 이름(없으면 번호)을 클립보드에 복사해 두고 카카오톡을 실행합니다.
+     *     카톡 친구 검색창에 붙여넣으면 바로 찾을 수 있습니다.
+     */
+    fun kakao(context: Context, name: String, number: String, kakaoDataUri: String): Boolean {
+        val target = kakaoUriOrNull(kakaoDataUri)
+        if (target != null && tryStart(context, Intent(Intent.ACTION_VIEW, Uri.parse(target)))) {
+            return true
+        }
+        val launcher = try {
+            context.packageManager.getLaunchIntentForPackage(KAKAO_PACKAGE)
+        } catch (t: Throwable) {
+            null
+        }
+        if (launcher == null) {
+            toast(context, "카카오톡이 설치되어 있지 않습니다")
+            return false
+        }
+        val label = name.trim().ifEmpty { number.trim() }
+        if (label.isNotEmpty()) {
+            copyToClipboard(context, label)
+            toast(context, "'$label' 복사됨 · 카톡에서 붙여넣으세요")
+        }
+        return start(context, launcher)
+    }
+
+    /**
+     * 색인에 담긴 카톡 연동 값이 실제 data URI인지 확인합니다.
+     * v1.1.1까지는 연락처 `extra`에 contactId를 넣어 두었으므로, 그 값이 그대로 남아 있어도
+     * 엉뚱한 URI를 열려고 하지 않고 복사·붙여넣기 경로로 넘어가게 합니다.
+     */
+    fun kakaoUriOrNull(raw: String): String? {
+        val value = raw.trim()
+        return if (value.startsWith("content://")) value else null
     }
 
     /**
@@ -111,6 +152,16 @@ object Openers {
     }
 
     private const val CHROME_PACKAGE = "com.android.chrome"
+    private const val KAKAO_PACKAGE = "com.kakao.talk"
+
+    private fun copyToClipboard(context: Context, text: String) {
+        try {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+            clipboard.setPrimaryClip(ClipData.newPlainText("퀵서치", text))
+        } catch (t: Throwable) {
+            // 복사가 실패해도 카톡은 그대로 열립니다.
+        }
+    }
 
     private fun toast(context: Context, message: String) {
         Toast.makeText(context.applicationContext, message, Toast.LENGTH_SHORT).show()
