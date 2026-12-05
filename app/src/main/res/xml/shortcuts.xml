@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_search"
+        android:shortcutId="quick_search"
+        android:shortcutLongLabel="@string/shortcut_long"
+        android:shortcutShortLabel="@string/shortcut_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.ksk.quicksearch.SearchActivity"
+            android:targetPackage="com.ksk.quicksearch" />
+    </shortcut>
+</shortcuts>

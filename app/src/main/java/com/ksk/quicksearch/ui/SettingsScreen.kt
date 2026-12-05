@@ -1,0 +1,373 @@
+package com.ksk.quicksearch.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.ksk.quicksearch.BuildConfig
+import com.ksk.quicksearch.R
+import com.ksk.quicksearch.core.AppSettings
+import com.ksk.quicksearch.core.Formatters
+import com.ksk.quicksearch.core.Kind
+import com.ksk.quicksearch.core.Permissions
+import com.ksk.quicksearch.core.Prefs
+import com.ksk.quicksearch.data.IndexStat
+import com.ksk.quicksearch.data.SearchDatabase
+import com.ksk.quicksearch.data.SyncResult
+import com.ksk.quicksearch.sync.SyncEngine
+import com.ksk.quicksearch.ui.theme.AccentColor
+import com.ksk.quicksearch.ui.theme.BgColor
+import com.ksk.quicksearch.ui.theme.ChipColor
+import com.ksk.quicksearch.ui.theme.TextMain
+import com.ksk.quicksearch.ui.theme.TextSub
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val database = remember(context) { SearchDatabase.get(context) }
+
+    var stats by remember { mutableStateOf<List<IndexStat>>(emptyList()) }
+    var allFiles by remember { mutableStateOf(false) }
+    var deviceGranted by remember { mutableStateOf(false) }
+    var engineName by remember { mutableStateOf("FTS5") }
+    var message by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf<String?>(null) }
+    var loadedOnce by remember { mutableStateOf(false) }
+
+    var notionToken by remember { mutableStateOf("") }
+    var driveAccess by remember { mutableStateOf("") }
+    var driveRefresh by remember { mutableStateOf("") }
+    var driveClientId by remember { mutableStateOf("") }
+    var driveSecret by remember { mutableStateOf("") }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        deviceGranted = Permissions.hasDeviceAccess(context)
+    }
+
+    fun loadStats() {
+        scope.launch {
+            stats = withContext(Dispatchers.IO) { database.stats() }
+            engineName = withContext(Dispatchers.IO) { database.engine().uppercase() }
+        }
+    }
+
+    fun reload() {
+        scope.launch {
+            val loaded = Prefs.settings(context)
+            if (!loadedOnce) {
+                notionToken = loaded.notionToken
+                driveAccess = loaded.driveAccessToken
+                driveRefresh = loaded.driveRefreshToken
+                driveClientId = loaded.driveClientId
+                driveSecret = loaded.driveClientSecret
+                loadedOnce = true
+            }
+            stats = withContext(Dispatchers.IO) { database.stats() }
+            engineName = withContext(Dispatchers.IO) { database.engine().uppercase() }
+            allFiles = Permissions.hasAllFilesAccess(context)
+            deviceGranted = Permissions.hasDeviceAccess(context)
+        }
+    }
+
+    fun currentSettings() = AppSettings(
+        notionToken = notionToken.trim(),
+        driveAccessToken = driveAccess.trim(),
+        driveRefreshToken = driveRefresh.trim(),
+        driveClientId = driveClientId.trim(),
+        driveClientSecret = driveSecret.trim()
+    )
+
+    fun sync(kind: String) {
+        if (busy != null) return
+        scope.launch {
+            busy = kind
+            Prefs.save(context, currentSettings())
+            message = if (kind == "all") "전체 색인 중…" else Kind.label(kind) + " 동기화 중…"
+            val result: SyncResult = when (kind) {
+                Kind.NOTION -> SyncEngine.runNotion(context)
+                Kind.DRIVE -> SyncEngine.runDrive(context)
+                Kind.FILE -> SyncEngine.runFiles(context)
+                Kind.DEVICE -> SyncEngine.runDevice(context)
+                "devicefiles" -> {
+                    val device = SyncEngine.runDevice(context)
+                    val files = SyncEngine.runFiles(context)
+                    SyncResult(
+                        "devicefiles",
+                        device.ok || files.ok,
+                        device.count + files.count,
+                        device.message + " / " + files.message
+                    )
+                }
+                else -> {
+                    val a = SyncEngine.runDevice(context)
+                    val b = SyncEngine.runFiles(context)
+                    val c = SyncEngine.runNotion(context)
+                    val d = SyncEngine.runDrive(context)
+                    SyncResult(
+                        "all",
+                        a.ok || b.ok || c.ok || d.ok,
+                        a.count + b.count + c.count + d.count,
+                        "기기 " + a.count + " · 파일 " + b.count + " · 노션 " + c.count + " · 드라이브 " + d.count
+                    )
+                }
+            }
+            message = if (result.ok) result.message else "실패 · " + result.message
+            stats = withContext(Dispatchers.IO) { database.stats() }
+            busy = null
+        }
+    }
+
+    LaunchedEffect(resumeTick) { reload() }
+    LaunchedEffect(Unit) { loadStats() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BgColor)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconAction(R.drawable.ic_arrow_back, "뒤로", onBack, tint = TextMain, boxSize = 44)
+            Text(
+                "설정",
+                style = MaterialTheme.typography.titleLarge,
+                color = TextMain,
+                modifier = Modifier.padding(start = 4.dp)
+            )
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (message.isNotBlank()) {
+                item {
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AccentColor,
+                        modifier = Modifier.padding(start = 4.dp)
+                    )
+                }
+            }
+
+            item {
+                SettingCard("권한") {
+                    PermissionRow(
+                        title = "모든 파일 접근",
+                        detail = "기기 안 모든 파일 이름 검색",
+                        granted = allFiles,
+                        actionLabel = "설정 열기",
+                        onAction = { Permissions.openAllFilesSettings(context) }
+                    )
+                    PermissionRow(
+                        title = "연락처 · 통화기록 · 문자",
+                        detail = "전화번호 검색과 바로 걸기",
+                        granted = deviceGranted,
+                        actionLabel = "권한 요청",
+                        onAction = { permissionLauncher.launch(Permissions.runtime) }
+                    )
+                }
+            }
+
+            item {
+                SettingCard("노션") {
+                    Text(
+                        "notion.so/my-integrations 에서 Integration을 만들고 토큰을 붙여 넣으세요. 검색할 페이지를 Integration에 공유(Connect)해야 목록에 나옵니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSub
+                    )
+                    LabeledField(
+                        label = "Integration Token",
+                        value = notionToken,
+                        onValueChange = { notionToken = it },
+                        hint = "secret_... 또는 ntn_..."
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            PrimaryButton(
+                                text = if (busy == Kind.NOTION) "동기화 중…" else "저장 후 동기화",
+                                enabled = busy == null
+                            ) { sync(Kind.NOTION) }
+                        }
+                    }
+                }
+            }
+
+            item {
+                SettingCard("구글 드라이브") {
+                    Text(
+                        "OAuth 클라이언트(ID/보안 비밀)와 refresh token을 넣으면 자동 갱신됩니다. access token(1시간)만 넣어도 동기화됩니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSub
+                    )
+                    LabeledField(
+                        label = "Access Token (선택)",
+                        value = driveAccess,
+                        onValueChange = { driveAccess = it },
+                        hint = "ya29..."
+                    )
+                    LabeledField(
+                        label = "Refresh Token (선택)",
+                        value = driveRefresh,
+                        onValueChange = { driveRefresh = it },
+                        hint = "1//..."
+                    )
+                    LabeledField(
+                        label = "Client ID (선택)",
+                        value = driveClientId,
+                        onValueChange = { driveClientId = it },
+                        hint = "....apps.googleusercontent.com",
+                        password = false
+                    )
+                    LabeledField(
+                        label = "Client Secret (선택)",
+                        value = driveSecret,
+                        onValueChange = { driveSecret = it },
+                        hint = "GOCSPX-..."
+                    )
+                    PrimaryButton(
+                        text = if (busy == Kind.DRIVE) "동기화 중…" else "저장 후 드라이브 동기화",
+                        enabled = busy == null
+                    ) { sync(Kind.DRIVE) }
+                }
+            }
+
+            item {
+                SettingCard("색인 현황") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            SecondaryButton(
+                                text = if (busy == "all") "색인 중…" else "전체 다시 색인",
+                                enabled = busy == null
+                            ) { sync("all") }
+                        }
+                        Box(Modifier.weight(1f)) {
+                            SecondaryButton(text = "기기+파일 다시", enabled = busy == null) { sync("devicefiles") }
+                        }
+                    }
+                    stats.forEach { stat ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(ChipColor, MaterialTheme.shapes.small)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                Kind.label(stat.kind),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextMain,
+                                modifier = Modifier.width(74.dp)
+                            )
+                            Text(
+                                Formatters.count(stat.count) + "건",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = AccentColor
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                if (stat.lastSync > 0L) Formatters.relativeTime(stat.lastSync) else "미동기화",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSub,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                SettingCard("정보") {
+                    InfoRow("앱 버전", BuildConfig.VERSION_NAME)
+                    InfoRow("검색 엔진", engineName + " (SQLite 전문 검색)")
+                    InfoRow("동기화 주기", "6시간마다 (백그라운드)")
+                    Text(
+                        "검색은 전부 기기 안 색인에서 처리됩니다. 노션·드라이브는 제목과 링크만 받아 로컬에 저장하고, 본문은 가져오지 않습니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSub
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionRow(
+    title: String,
+    detail: String,
+    granted: Boolean,
+    actionLabel: String,
+    onAction: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(ChipColor, MaterialTheme.shapes.small)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.labelMedium, color = TextMain)
+            Text(detail, style = MaterialTheme.typography.labelSmall, color = TextSub)
+        }
+        if (granted) {
+            Text("허용됨", style = MaterialTheme.typography.labelMedium, color = AccentColor)
+        } else {
+            StatusChip(actionLabel, onAction)
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = TextSub, modifier = Modifier.width(84.dp))
+        Text(value, style = MaterialTheme.typography.labelMedium, color = TextMain)
+    }
+    Spacer(Modifier.height(2.dp))
+}

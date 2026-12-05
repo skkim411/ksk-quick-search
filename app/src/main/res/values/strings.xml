@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">퀵서치</string>
+    <string name="settings_title">퀵서치 설정</string>
+    <string name="widget_label">검색</string>
+    <string name="tile_label">초고속 검색</string>
+    <string name="shortcut_short">빠른 검색</string>
+    <string name="shortcut_long">퀵서치로 바로 검색하기</string>
+    <string name="search_hint">무엇이든 검색</string>
+</resources>

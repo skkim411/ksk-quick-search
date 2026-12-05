@@ -1,0 +1,344 @@
+package com.ksk.quicksearch.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.ksk.quicksearch.R
+import com.ksk.quicksearch.core.Formatters
+import com.ksk.quicksearch.core.Kind
+import com.ksk.quicksearch.data.Hit
+import com.ksk.quicksearch.ui.theme.AccentColor
+import com.ksk.quicksearch.ui.theme.CardColor
+import com.ksk.quicksearch.ui.theme.ChipColor
+import com.ksk.quicksearch.ui.theme.TextMain
+import com.ksk.quicksearch.ui.theme.TextSub
+
+@Composable
+fun IconAction(
+    iconRes: Int,
+    label: String,
+    onClick: () -> Unit,
+    tint: Color = TextSub,
+    boxSize: Int = 36,
+    iconSize: Int = 20
+) {
+    Box(
+        modifier = Modifier
+            .size(boxSize.dp)
+            .clip(CircleShape)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = painterResource(id = iconRes),
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(iconSize.dp)
+        )
+    }
+}
+
+@Composable
+fun SearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    focusRequester: FocusRequester,
+    onSubmit: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .height(54.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(CardColor)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = painterResource(id = R.drawable.ic_search),
+            contentDescription = null,
+            tint = AccentColor,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f)) {
+            if (value.isEmpty()) {
+                Text(
+                    text = "무엇이든 검색",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = TextSub
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = TextMain),
+                singleLine = true,
+                cursorBrush = SolidColor(AccentColor),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Text,
+                    imeAction = ImeAction.Search
+                ),
+                keyboardActions = KeyboardActions(onSearch = { onSubmit() })
+            )
+        }
+        if (value.isNotEmpty()) {
+            IconAction(
+                iconRes = R.drawable.ic_close,
+                label = "지우기",
+                onClick = { onValueChange("") },
+                tint = TextSub,
+                boxSize = 28,
+                iconSize = 16
+            )
+        }
+    }
+}
+
+@Composable
+fun SectionHeader(title: String, total: Int) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp, bottom = 6.dp, start = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("•", style = MaterialTheme.typography.titleMedium, color = AccentColor)
+        Spacer(Modifier.width(6.dp))
+        Text(title, style = MaterialTheme.typography.labelLarge, color = AccentColor)
+        Spacer(Modifier.width(6.dp))
+        Text(
+            "${Formatters.count(total)}건",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextSub
+        )
+    }
+}
+
+@Composable
+fun KindMark(kind: String) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(ChipColor),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = Kind.mark(kind),
+            style = MaterialTheme.typography.labelMedium,
+            color = if (kind == Kind.NOTION) AccentColor else TextSub
+        )
+    }
+}
+
+private fun metaLine(hit: Hit): String {
+    val parts = ArrayList<String>(3)
+    if (hit.subtitle.isNotBlank()) parts.add(hit.subtitle)
+    if (hit.modified > 0L) parts.add(Formatters.relativeTime(hit.modified))
+    if (hit.searchCount > 0) parts.add("조회 ${hit.searchCount}")
+    return parts.joinToString(" · ")
+}
+
+@Composable
+fun HitCard(
+    hit: Hit,
+    onClick: () -> Unit,
+    onCall: (() -> Unit)? = null,
+    onSms: (() -> Unit)? = null,
+    showOpenIcon: Boolean = true
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(CardColor)
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        KindMark(hit.kind)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = hit.title.ifBlank { "(제목 없음)" },
+                style = MaterialTheme.typography.titleMedium,
+                color = TextMain,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            val meta = metaLine(hit)
+            if (meta.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSub,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (onCall != null) {
+            IconAction(R.drawable.ic_phone, "전화 걸기", onCall, tint = AccentColor, boxSize = 34, iconSize = 18)
+        }
+        if (onSms != null) {
+            IconAction(R.drawable.ic_message, "문자 보내기", onSms, tint = AccentColor, boxSize = 34, iconSize = 18)
+        }
+        if (onCall == null && onSms == null && showOpenIcon) {
+            IconAction(R.drawable.ic_open, "열기", onClick, tint = TextSub, boxSize = 34, iconSize = 16)
+        }
+    }
+}
+
+@Composable
+fun SeeAllPill(label: String, accent: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(50))
+            .background(if (accent) AccentColor else ChipColor)
+            .clickable { onClick() }
+            .padding(vertical = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (accent) Color.White else TextMain
+        )
+    }
+}
+
+@Composable
+fun StatusChip(text: String, onClick: (() -> Unit)? = null) {
+    val action = onClick
+    val base = Modifier
+        .clip(RoundedCornerShape(50))
+        .background(ChipColor)
+    val modifier = if (action != null) {
+        base.clickable { action() }.padding(horizontal = 14.dp, vertical = 8.dp)
+    } else {
+        base.padding(horizontal = 14.dp, vertical = 8.dp)
+    }
+    Text(text = text, style = MaterialTheme.typography.labelMedium, color = TextMain, modifier = modifier)
+}
+
+@Composable
+fun SettingCard(title: String, content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(CardColor)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium, color = AccentColor)
+        content()
+    }
+}
+
+@Composable
+fun FieldLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.labelSmall, color = TextSub)
+}
+
+@Composable
+fun LabeledField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    hint: String,
+    password: Boolean = true,
+    singleLine: Boolean = true
+) {
+    FieldLabel(label)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 46.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(ChipColor)
+            .padding(horizontal = 12.dp, vertical = 12.dp)
+    ) {
+        if (value.isEmpty()) {
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = TextSub)
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth(),
+            textStyle = MaterialTheme.typography.bodySmall.copy(color = TextMain),
+            singleLine = singleLine,
+            cursorBrush = SolidColor(AccentColor),
+            visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None
+        )
+    }
+}
+
+@Composable
+fun PrimaryButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (enabled) AccentColor else ChipColor)
+            .clickable(enabled = enabled) { onClick() }
+            .padding(vertical = 13.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge, color = if (enabled) Color.White else TextSub)
+    }
+}
+
+@Composable
+fun SecondaryButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(ChipColor)
+            .clickable(enabled = enabled) { onClick() }
+            .padding(vertical = 13.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge, color = if (enabled) TextMain else TextSub)
+    }
+}
