@@ -65,6 +65,16 @@ class DriveClient(private val accessToken: String) {
         return builder.toString()
     }
 
+    /**
+     * v1.1.4: 파일 본문을 내려받습니다(bookmarks.html 같은 HTML 파일 전용).
+     * `files/<id>?alt=media` 는 파일을 변환하지 않고 그대로 돌려줍니다.
+     */
+    fun downloadBytes(fileId: String, maxBytes: Int = MAX_DOWNLOAD_BYTES): ByteArray {
+        if (fileId.isBlank()) throw IOException("드라이브 파일 id가 없습니다")
+        val url = BASE + "/" + encode(fileId) + "?alt=media"
+        return HttpJson.getBytes(url, mapOf("Authorization" to "Bearer $accessToken"), maxBytes)
+    }
+
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
 
     private fun parseTime(value: String): Long {
@@ -79,6 +89,7 @@ class DriveClient(private val accessToken: String) {
     companion object {
         private const val BASE = "https://www.googleapis.com/drive/v3/files"
         private const val MAX_PAGES = 40
+        private const val MAX_DOWNLOAD_BYTES = 24 * 1024 * 1024
     }
 }
 

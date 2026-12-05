@@ -24,7 +24,7 @@ internal class IndexedEntry(private val hit: Hit) {
     val lowerSubtitle: String = lowerOf(hit.subtitle)
     val lowerBody: String = lowerOf(if (hit.body.length > BODY_LIMIT) hit.body.substring(0, BODY_LIMIT) else hit.body)
 
-    /** 초성 비교용 (연락처·노션·드라이브 제목만) */
+    /** 초성 비교용 (연락처·노션·드라이브·북마크 제목만) */
     val choTitle: String
     val choSubtitle: String
 
@@ -34,7 +34,9 @@ internal class IndexedEntry(private val hit: Hit) {
     val hasPhoneKind: Boolean = kind == Kind.CONTACT || kind == Kind.CALL || kind == Kind.SMS
 
     init {
-        val chosungKind = kind == Kind.NOTION || kind == Kind.DRIVE || kind == Kind.CONTACT
+        // v1.1.4: 북마크도 초성 검색 대상에 넣습니다(ㄱㅅㄱ → 깃허브 등).
+        val chosungKind = kind == Kind.NOTION || kind == Kind.DRIVE ||
+            kind == Kind.BOOKMARK || kind == Kind.CONTACT
         choTitle = if (chosungKind) Chosung.toChosung(hit.title) else ""
         choSubtitle = if (chosungKind) Chosung.toChosung(hit.subtitle) else ""
         digits = if (hasPhoneKind) {

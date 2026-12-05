@@ -265,6 +265,7 @@ class SearchDatabase private constructor(context: Context) :
         return listOf(
             IndexStat(Kind.NOTION, counts[Kind.NOTION] ?: 0, metaLong("sync.notion.last")),
             IndexStat(Kind.DRIVE, counts[Kind.DRIVE] ?: 0, metaLong("sync.drive.last")),
+            IndexStat(Kind.BOOKMARK, counts[Kind.BOOKMARK] ?: 0, metaLong("sync.bookmark.last")),
             IndexStat(Kind.FILE, counts[Kind.FILE] ?: 0, metaLong("sync.file.last")),
             IndexStat(Kind.CONTACT, counts[Kind.CONTACT] ?: 0, metaLong("sync.device.last")),
             IndexStat(Kind.CALL, counts[Kind.CALL] ?: 0, metaLong("sync.device.last")),

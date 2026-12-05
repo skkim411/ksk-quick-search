@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ksk.quicksearch.BuildConfig
 import com.ksk.quicksearch.R
+import com.ksk.quicksearch.bookmark.BookmarkParser
 import com.ksk.quicksearch.core.AppSettings
 import com.ksk.quicksearch.core.Formatters
 import com.ksk.quicksearch.core.Kind
@@ -73,11 +74,43 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
     var driveRefresh by remember { mutableStateOf("") }
     var driveClientId by remember { mutableStateOf("") }
     var driveSecret by remember { mutableStateOf("") }
+    var bookmarkFileName by remember { mutableStateOf("") }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
         deviceGranted = Permissions.hasDeviceAccess(context)
+    }
+
+    /**
+     * v1.1.4: 드라이브를 쓰지 않아도 되도록 bookmarks.html 을 기기에서 직접 한 번 불러옵니다.
+     * 고른 파일을 읽어 곧바로 색인하고, 다음 동기화에 다시 쓸 수 있게 앱 안에 사본을 둡니다.
+     */
+    val bookmarkPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            busy = "bookmarkfile"
+            message = "북마크 파일 읽는 중…"
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    if (bytes == null || bytes.isEmpty()) {
+                        SyncResult(Kind.BOOKMARK, false, 0, "파일을 읽지 못했습니다")
+                    } else if (bytes.size > 24 * 1024 * 1024) {
+                        SyncResult(Kind.BOOKMARK, false, 0, "파일이 너무 큽니다(24MB 초과)")
+                    } else {
+                        SyncEngine.importLocalBookmarks(context, BookmarkParser.decodeBytes(bytes))
+                    }
+                } catch (t: Throwable) {
+                    SyncResult(Kind.BOOKMARK, false, 0, t.message ?: "북마크 파일 읽기 실패")
+                }
+            }
+            message = if (result.ok) result.message else "실패 · " + result.message
+            stats = withContext(Dispatchers.IO) { database.stats() }
+            busy = null
+        }
     }
 
     fun loadStats() {
@@ -96,6 +129,7 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                 driveRefresh = loaded.driveRefreshToken
                 driveClientId = loaded.driveClientId
                 driveSecret = loaded.driveClientSecret
+                bookmarkFileName = loaded.bookmarkFileName
                 loadedOnce = true
             }
             stats = withContext(Dispatchers.IO) { database.stats() }
@@ -111,7 +145,8 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
         driveAccessToken = driveAccess.trim(),
         driveRefreshToken = driveRefresh.trim(),
         driveClientId = driveClientId.trim(),
-        driveClientSecret = driveSecret.trim()
+        driveClientSecret = driveSecret.trim(),
+        bookmarkFileName = bookmarkFileName.trim()
     )
 
     fun sync(kind: String) {
@@ -123,6 +158,7 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
             val result: SyncResult = when (kind) {
                 Kind.NOTION -> SyncEngine.runNotion(context)
                 Kind.DRIVE -> SyncEngine.runDrive(context)
+                Kind.BOOKMARK -> SyncEngine.runBookmarks(context)
                 Kind.FILE -> SyncEngine.runFiles(context)
                 Kind.DEVICE -> SyncEngine.runDevice(context)
                 "devicefiles" -> {
@@ -140,11 +176,13 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                     val b = SyncEngine.runFiles(context)
                     val c = SyncEngine.runNotion(context)
                     val d = SyncEngine.runDrive(context)
+                    val e = SyncEngine.runBookmarks(context)
                     SyncResult(
                         "all",
-                        a.ok || b.ok || c.ok || d.ok,
-                        a.count + b.count + c.count + d.count,
-                        "기기 " + a.count + " · 파일 " + b.count + " · 노션 " + c.count + " · 드라이브 " + d.count
+                        a.ok || b.ok || c.ok || d.ok || e.ok,
+                        a.count + b.count + c.count + d.count + e.count,
+                        "기기 " + a.count + " · 파일 " + b.count + " · 노션 " + c.count +
+                            " · 드라이브 " + d.count + " · 북마크 " + e.count
                     )
                 }
             }
@@ -301,6 +339,38 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
             }
 
             item {
+                SettingCard("크롬 북마크") {
+                    Text(
+                        "크롬 점 세개 → 북마크 및 목록 → 북마크 관리자 → 점 세개 → 북마크 내보내기 로 만든 " +
+                            "bookmarks.html 을 구글 드라이브에 올려 두면, 드라이브 동기화 때와 6시간마다 자동으로 색인합니다. " +
+                            "드라이브를 쓰지 않으면 아래에서 기기 파일을 한 번 직접 불러오세요.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSub
+                    )
+                    LabeledField(
+                        label = "드라이브 파일 이름",
+                        value = bookmarkFileName,
+                        onValueChange = { bookmarkFileName = it },
+                        hint = "bookmarks.html (비워 두면 기본값)",
+                        password = false
+                    )
+                    PrimaryButton(
+                        text = if (busy == Kind.BOOKMARK) "북마크 색인 중…" else "북마크 색인 (드라이브)",
+                        enabled = busy == null
+                    ) { sync(Kind.BOOKMARK) }
+                    SecondaryButton(
+                        text = if (busy == "bookmarkfile") "파일 읽는 중…" else "bookmarks.html 직접 불러오기",
+                        enabled = busy == null
+                    ) { bookmarkPicker.launch(arrayOf("*/*")) }
+                    Text(
+                        "불러온 파일은 제목·주소·폴더만 색인하고, 원본은 다음 동기화에 다시 쓰도록 앱 안에 사본으로 남깁니다(기기 밖으로 나가지 않습니다).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSub
+                    )
+                }
+            }
+
+            item {
                 SettingCard("색인 현황") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.weight(1f)) {
@@ -352,7 +422,8 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                     InfoRow("특징", "초성 검색 · 1회 패스 · 1~5ms")
                     InfoRow("동기화 주기", "6시간마다 (백그라운드)")
                     Text(
-                        "검색은 전부 기기 안 색인에서 처리됩니다. 노션·드라이브는 제목과 링크만 받아 로컬에 저장하고, 본문은 가져오지 않습니다.",
+                        "검색은 전부 기기 안 색인에서 처리됩니다. 노션·드라이브는 제목과 링크만 받아 로컬에 저장합니다. " +
+                            "예외로 북마크 파일(bookmarks.html)만 본문을 받아 제목·주소·폴더를 색인합니다.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSub
                     )

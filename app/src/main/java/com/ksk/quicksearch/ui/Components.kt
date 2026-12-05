@@ -195,6 +195,7 @@ fun SectionHeader(title: String, total: Int, kind: String? = null) {
 fun kindIcon(kind: String): Int = when (kind) {
     Kind.NOTION -> R.drawable.ic_notion
     Kind.DRIVE -> R.drawable.ic_drive
+    Kind.BOOKMARK -> R.drawable.ic_bookmark
     Kind.CONTACT -> R.drawable.ic_contact
     Kind.FILE -> R.drawable.ic_file
     Kind.SMS -> R.drawable.ic_sms
@@ -215,7 +216,7 @@ fun KindMark(kind: String) {
         Icon(
             painter = painterResource(id = kindIcon(kind)),
             contentDescription = Kind.label(kind),
-            tint = if (kind == Kind.NOTION) AccentColor else TextSub,
+            tint = if (kind == Kind.NOTION || kind == Kind.BOOKMARK) AccentColor else TextSub,
             modifier = Modifier.size(15.dp)
         )
     }

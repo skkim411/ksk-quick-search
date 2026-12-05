@@ -4,6 +4,8 @@ package com.ksk.quicksearch.core
 object Kind {
     const val NOTION = "notion"
     const val DRIVE = "drive"
+    /** v1.1.4: 크롬 북마크(bookmarks.html) 색인 */
+    const val BOOKMARK = "bookmark"
     const val FILE = "file"
     const val CONTACT = "contact"
     const val SMS = "sms"
@@ -14,6 +16,7 @@ object Kind {
     fun label(kind: String): String = when (kind) {
         NOTION -> "노션"
         DRIVE -> "드라이브"
+        BOOKMARK -> "북마크"
         FILE -> "파일"
         CONTACT -> "연락처"
         SMS -> "문자"
@@ -26,6 +29,7 @@ object Kind {
     fun mark(kind: String): String = when (kind) {
         NOTION -> "노"
         DRIVE -> "드"
+        BOOKMARK -> "북"
         FILE -> "파"
         CONTACT -> "연"
         SMS -> "문"

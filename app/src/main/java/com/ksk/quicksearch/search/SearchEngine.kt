@@ -150,6 +150,7 @@ class SearchEngine(private val db: SearchDatabase) {
         }
 
         addMemoryKind(sections, full, buckets, totals, Kind.DRIVE, "드라이브", 4)
+        addMemoryKind(sections, full, buckets, totals, Kind.BOOKMARK, "북마크", 4)
         addMemoryKind(sections, full, buckets, totals, Kind.FILE, "파일", 4)
 
         // 숫자 하나만 친 경우에는 연락처·문자·통화를 각각 늘어놓지 않고 "전화·문자" 한 묶음으로 보여 줍니다.
@@ -207,6 +208,7 @@ class SearchEngine(private val db: SearchDatabase) {
         }
 
         addDbKind(sections, full, Kind.DRIVE, "드라이브", plan.tokens, 4)
+        addDbKind(sections, full, Kind.BOOKMARK, "북마크", plan.tokens, 4)
         addDbKind(sections, full, Kind.FILE, "파일", plan.tokens, 4)
 
         if (!plan.isPhone || phoneDigits == null) {
