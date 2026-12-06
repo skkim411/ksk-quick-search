@@ -1,7 +1,6 @@
 package com.ksk.quicksearch.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -37,7 +35,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -48,6 +45,7 @@ import com.ksk.quicksearch.core.Formatters
 import com.ksk.quicksearch.core.Kind
 import com.ksk.quicksearch.core.Openers
 import com.ksk.quicksearch.core.Prefs
+import com.ksk.quicksearch.core.SearchButtons
 import com.ksk.quicksearch.data.Hit
 import com.ksk.quicksearch.data.HitSort
 import com.ksk.quicksearch.data.SearchDatabase
@@ -57,7 +55,6 @@ import com.ksk.quicksearch.sync.SyncEngine
 import com.ksk.quicksearch.ui.theme.AccentColor
 import com.ksk.quicksearch.ui.theme.BgColor
 import com.ksk.quicksearch.ui.theme.CardColor
-import com.ksk.quicksearch.ui.theme.GoogleBlue
 import com.ksk.quicksearch.ui.theme.NaverGreen
 import com.ksk.quicksearch.ui.theme.TextMain
 import com.ksk.quicksearch.ui.theme.TextSub
@@ -72,8 +69,10 @@ import kotlinx.coroutines.withContext
  *  - 결과 목록은 위쪽을 가득 채우고, 검색창은 **맨 아래**에 붙습니다.
  *  - 키보드가 올라오면 ime 인셋만큼 화면이 줄어 검색창이 키보드 바로 위에 붙고,
  *    키보드가 내려가면 시스템 내비게이션 바 위(=화면 최하단)에 붙습니다.
- *  - 검색어 바로 위에 **검색 버튼 바**(구글 · 지도 · 증권 · 쇼핑)를 우측 정렬로 둡니다.
- *    엄지로 누르기 쉬운 자리이고, 검색어가 비어 있으면 흐리게 두어 눌리지 않습니다(v1.2.1).
+ *  - 검색어 바로 위 **오른쪽 끝**에 **원형 라인 버튼**(구글 · 지도 · 증권 · 쇼핑)을 세로로 쌓습니다(v1.2.2).
+ *    결과 목록 위에 떠 있어 목록 높이를 줄이지 않고, 엄지로 누르기 쉬운 자리입니다.
+ *    버튼은 배경 없이 외곽선과 아이콘만 포인트 색으로 그리고, 검색어가 비어 있어도 모양·색이 그대로입니다.
+ *    켠 버튼이 5개 이상이면 위 4개 아래 `···` 버튼이 붙어 나머지를 펼치고 접습니다.
  *  - 검색어가 비어 있을 때는 결과를 그리지 않습니다(색인 현황·최근 검색 없음).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -99,6 +98,8 @@ fun SearchRoute(
 
     // v1.2.1: 설정에서 켜 둔 검색 버튼만 그립니다. 설정 화면에서 돌아오면 다시 읽습니다.
     var settings by remember { mutableStateOf(AppSettings()) }
+    // v1.2.2: 활성 버튼이 5개를 넘을 때 `···`로 나머지를 펼쳤는지.
+    var buttonsExpanded by rememberSaveable { mutableStateOf(false) }
 
     fun refreshIndexInfo() {
         scope.launch {
@@ -181,6 +182,15 @@ fun SearchRoute(
         outcome = engine.search(query)
     }
 
+    // v1.2.2: 설정에서 켠 버튼을 정해진 순서대로 모으고, 지금 몇 개를 그릴지 정합니다.
+    val activeButtons = SearchButtons.active(
+        google = settings.googleBarEnabled,
+        map = settings.mapBarEnabled,
+        stock = settings.stockBarEnabled,
+        shop = settings.shopBarEnabled
+    )
+    val railInsetDp = buttonRailHeightDp(activeButtons.size, buttonsExpanded)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -204,11 +214,29 @@ fun SearchRoute(
                 else -> ResultList(
                     modifier = Modifier.fillMaxSize(),
                     outcome = current,
+                    // v1.2.2: 세로 버튼 줄에 마지막 결과 카드가 가리지 않도록 그 높이만큼 아래 여백을 둡니다.
+                    bottomInset = railInsetDp,
                     onOpen = { openHit(it) },
                     onCall = { callHit(it) },
                     onSms = { smsHit(it) },
                     onKakao = { kakaoHit(it) },
                     onSeeAll = { sheetKind = it }
+                )
+            }
+
+            // v1.2.2: 검색창 바로 위 오른쪽 끝에 뜨는 세로 버튼 줄(결과 목록 위에 겹쳐 목록 높이를 줄이지 않음).
+            if (activeButtons.isNotEmpty()) {
+                SearchButtonRail(
+                    activeButtons = activeButtons,
+                    expanded = buttonsExpanded,
+                    onToggle = { buttonsExpanded = !buttonsExpanded },
+                    onGoogle = { Openers.googleSearch(context, query) },
+                    onMap = { Openers.naverMap(context, query) },
+                    onStock = { Openers.naverStock(context, query) },
+                    onShop = { Openers.naverShop(context, query) },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(bottom = 8.dp)
                 )
             }
         }
@@ -220,15 +248,6 @@ fun SearchRoute(
                 totalIndexed = totalIndexed
             )
         }
-
-        // v1.2.1: 검색창 바로 위 줄, 우측 정렬 버튼 바(엄지손가락 자리).
-        SearchButtonBar(
-            settings = settings,
-            onGoogle = { Openers.googleSearch(context, query) },
-            onMap = { Openers.naverMap(context, query) },
-            onStock = { Openers.naverStock(context, query) },
-            onShop = { Openers.naverShop(context, query) }
-        )
 
         Row(
             modifier = Modifier
@@ -266,62 +285,95 @@ fun SearchRoute(
 }
 
 /**
- * 검색창 바로 위의 한 줄 버튼 바 (v1.2.1).
+ * 검색창 바로 위 오른쪽 끝의 **세로 버튼 줄** (v1.2.2).
  *
- * 설정에서 켠 버튼만, `구글 · 지도 · 증권 · 쇼핑` 순서로 **오른쪽부터** 붙습니다.
- * 네 버튼 모두 처음부터 끝까지 같은 모양과 고정 색(구글 파랑 · 네이버 초록)으로 그립니다.
- * 검색어가 비어 있을 때 누르면 Openers 가 “검색어가 없습니다” 안내만 띄웁니다.
+ * 설정에서 켠 버튼만 `구글 → 지도 → 증권 → 쇼핑` 순서로 위에서 아래로 쌓입니다.
+ * 모든 버튼이 **배경 없이 1.5dp 원형 외곽선 + 같은 색 아이콘**이라, 검색어가 비어 있어도
+ * 색·모양·클릭 여부가 바뀌지 않습니다(빈 검색어로 누르면 Openers 가 “검색어가 없습니다” 안내만 띄웁니다).
+ * 켠 버튼이 5개 이상이면 위 [SearchButtons.COLLAPSED_VISIBLE]개 아래에 `···` 버튼이 붙고,
+ * 누를 때마다 나머지가 펼쳐지고 접힙니다.
  */
 @Composable
-private fun SearchButtonBar(
-    settings: AppSettings,
+private fun SearchButtonRail(
+    activeButtons: List<String>,
+    expanded: Boolean,
+    onToggle: () -> Unit,
     onGoogle: () -> Unit,
     onMap: () -> Unit,
     onStock: () -> Unit,
-    onShop: () -> Unit
+    onShop: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val buttons = ArrayList<Triple<String, Color, () -> Unit>>(4)
-    if (settings.googleBarEnabled) buttons.add(Triple("구글", GoogleBlue, onGoogle))
-    if (settings.mapBarEnabled) buttons.add(Triple("지도", NaverGreen, onMap))
-    if (settings.stockBarEnabled) buttons.add(Triple("증권", NaverGreen, onStock))
-    if (settings.shopBarEnabled) buttons.add(Triple("쇼핑", NaverGreen, onShop))
-    if (buttons.isEmpty()) return
+    if (activeButtons.isEmpty()) return
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 12.dp, end = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-        verticalAlignment = Alignment.CenterVertically
+    val shown = SearchButtons.visibleCount(activeButtons.size, expanded)
+    Column(
+        modifier = modifier.padding(end = RAIL_END_DP.dp),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(RAIL_GAP_DP.dp)
     ) {
-        buttons.forEach { entry ->
-            SearchBarPill(label = entry.first, background = entry.second, onClick = entry.third)
+        activeButtons.take(shown).forEach { id ->
+            val spec = searchButtonSpec(id, onGoogle, onMap, onStock, onShop) ?: return@forEach
+            CircleLineButton(
+                label = spec.label,
+                color = spec.color,
+                iconRes = spec.iconRes,
+                onClick = spec.onClick
+            )
+        }
+        if (SearchButtons.showsMore(activeButtons.size)) {
+            val hidden = SearchButtons.hiddenCount(activeButtons.size, expanded)
+            CircleLineButton(
+                label = if (expanded) "버튼 접기" else "버튼 $hidden 개 더 보기",
+                color = TextSub,
+                dots = true,
+                onClick = onToggle
+            )
         }
     }
 }
 
-@Composable
-private fun SearchBarPill(label: String, background: Color, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(background)
-            .clickable { onClick() }
-            .padding(horizontal = 15.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = Color.White
-        )
-    }
+/** 세로 버튼 하나의 아이콘·색·동작. 새 버튼을 붙일 때는 [SearchButtons.ALL]에 id를 넣고 여기에 한 줄을 더합니다. */
+private class SearchButtonSpec(
+    val label: String,
+    val iconRes: Int,
+    val color: Color,
+    val onClick: () -> Unit
+)
+
+private fun searchButtonSpec(
+    id: String,
+    onGoogle: () -> Unit,
+    onMap: () -> Unit,
+    onStock: () -> Unit,
+    onShop: () -> Unit
+): SearchButtonSpec? = when (id) {
+    // 구글은 앱 포인트 색(#D84315), 네이버 계열은 네이버 초록(#03C75A) — 배경 없이 선과 아이콘에만 색을 넣습니다.
+    SearchButtons.GOOGLE -> SearchButtonSpec("구글 검색", R.drawable.ic_google, AccentColor, onGoogle)
+    SearchButtons.MAP -> SearchButtonSpec("네이버 지도 검색", R.drawable.ic_naver_map, NaverGreen, onMap)
+    SearchButtons.STOCK -> SearchButtonSpec("네이버 증권 검색", R.drawable.ic_naver_stock, NaverGreen, onStock)
+    SearchButtons.SHOP -> SearchButtonSpec("네이버 쇼핑 검색", R.drawable.ic_naver_shop, NaverGreen, onShop)
+    else -> null
+}
+
+/** 버튼 지름 · 간격 · 오른쪽 여백(성국님 확정값). */
+private const val BUTTON_SIZE_DP = 36
+private const val RAIL_GAP_DP = 8
+private const val RAIL_END_DP = 10
+
+/** 버튼 줄이 차지하는 세로 높이(dp). 결과 목록 아래 여백을 이 값만큼 둘어 마지막 카드가 가리지 않게 합니다. */
+private fun buttonRailHeightDp(total: Int, expanded: Boolean): Int {
+    val shown = SearchButtons.visibleCount(total, expanded)
+    if (shown <= 0) return 0
+    val count = if (SearchButtons.showsMore(total)) shown + 1 else shown
+    return count * BUTTON_SIZE_DP + (count - 1) * RAIL_GAP_DP
 }
 
 @Composable
 private fun ResultList(
     modifier: Modifier = Modifier,
     outcome: SearchOutcome,
+    bottomInset: Int = 0,
     onOpen: (Hit) -> Unit,
     onCall: (Hit) -> Unit,
     onSms: (Hit) -> Unit,
@@ -331,7 +383,7 @@ private fun ResultList(
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp + bottomInset.dp)
     ) {
         if (outcome.sections.isEmpty()) {
             item {

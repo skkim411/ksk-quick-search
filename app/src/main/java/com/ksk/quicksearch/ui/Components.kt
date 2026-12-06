@@ -1,6 +1,7 @@
 package com.ksk.quicksearch.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +47,53 @@ import com.ksk.quicksearch.ui.theme.ChipColor
 import com.ksk.quicksearch.ui.theme.KakaoColor
 import com.ksk.quicksearch.ui.theme.TextMain
 import com.ksk.quicksearch.ui.theme.TextSub
+
+/**
+ * v1.2.2: 검색창 위 세로 버튼 줄에 쓰는 **원형 라인 버튼**.
+ *
+ * 배경을 채우지 않고 1.5dp 원형 외곽선만 두르며, 안쪽 아이콘도 같은 포인트 색([color])으로 그립니다.
+ * 검색어 유무와 상관없이 이 모양과 색이 그대로 유지됩니다.
+ *
+ * @param iconRes 안쪽에 그릴 아이콘. [dots]가 true면 쓰지 않습니다.
+ * @param dots 가운데에 점 3개(`···`)를 그립니다(더보기·접기 버튼).
+ */
+@Composable
+fun CircleLineButton(
+    label: String,
+    color: Color,
+    onClick: () -> Unit,
+    iconRes: Int? = null,
+    dots: Boolean = false
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .border(width = 1.5.dp, color = color, shape = CircleShape)
+            .clickable(onClickLabel = label) { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        if (dots) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                repeat(3) {
+                    Box(
+                        modifier = Modifier
+                            .size(3.dp)
+                            .clip(CircleShape)
+                            .background(color)
+                    )
+                }
+            }
+        } else if (iconRes != null) {
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = label,
+                tint = color,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
 
 @Composable
 fun IconAction(

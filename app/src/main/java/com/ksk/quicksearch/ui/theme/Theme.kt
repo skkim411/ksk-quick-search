@@ -19,8 +19,7 @@ val LineColor = Color(0xFF3A3A3A)
 /** 카카오톡 버튼 색(카톡 노랑). */
 val KakaoColor = Color(0xFFFEE500)
 
-/** v1.2.1: 검색 버튼 바 — 구글 파랑 · 네이버 초록(고정 색). */
-val GoogleBlue = Color(0xFF4285F4)
+/** v1.2.2: 검색창 위 세로 버튼 — 네이버 초록(지도·증권·쇼핑). 구글은 앱 포인트 색(#D84315)을 씁니다. */
 val NaverGreen = Color(0xFF03C75A)
 
 private val KskColorScheme = darkColorScheme(
