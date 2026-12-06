@@ -1,6 +1,7 @@
 package com.ksk.quicksearch.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,10 +18,10 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -36,25 +37,28 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.ksk.quicksearch.R
+import com.ksk.quicksearch.core.AppSettings
 import com.ksk.quicksearch.core.Formatters
 import com.ksk.quicksearch.core.Kind
 import com.ksk.quicksearch.core.Openers
+import com.ksk.quicksearch.core.Prefs
 import com.ksk.quicksearch.data.Hit
 import com.ksk.quicksearch.data.HitSort
 import com.ksk.quicksearch.data.SearchDatabase
-import com.ksk.quicksearch.data.Section
-import com.ksk.quicksearch.naver.NaverRemote
 import com.ksk.quicksearch.search.SearchEngine
 import com.ksk.quicksearch.search.SearchOutcome
 import com.ksk.quicksearch.sync.SyncEngine
 import com.ksk.quicksearch.ui.theme.AccentColor
 import com.ksk.quicksearch.ui.theme.BgColor
 import com.ksk.quicksearch.ui.theme.CardColor
+import com.ksk.quicksearch.ui.theme.GoogleBlue
+import com.ksk.quicksearch.ui.theme.NaverGreen
 import com.ksk.quicksearch.ui.theme.TextMain
 import com.ksk.quicksearch.ui.theme.TextSub
 import kotlinx.coroutines.Dispatchers
@@ -68,7 +72,9 @@ import kotlinx.coroutines.withContext
  *  - 결과 목록은 위쪽을 가득 채우고, 검색창은 **맨 아래**에 붙습니다.
  *  - 키보드가 올라오면 ime 인셋만큼 화면이 줄어 검색창이 키보드 바로 위에 붙고,
  *    키보드가 내려가면 시스템 내비게이션 바 위(=화면 최하단)에 붙습니다.
- *  - 검색어가 비어 있을 때는 아무것도 그리지 않습니다(색인 현황·최근 검색 없음).
+ *  - 검색어 바로 위에 **검색 버튼 바**(구글 · 지도 · 증권 · 쇼핑)를 우측 정렬로 둡니다.
+ *    엄지로 누르기 쉬운 자리이고, 검색어가 비어 있으면 흐리게 두어 눌리지 않습니다(v1.2.1).
+ *  - 검색어가 비어 있을 때는 결과를 그리지 않습니다(색인 현황·최근 검색 없음).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -91,10 +97,8 @@ fun SearchRoute(
     var readyTick by remember { mutableIntStateOf(0) }
     var sheetKind by remember { mutableStateOf<String?>(null) }
 
-    // v1.2.0: 네이버 외부 검색 결과(입력을 멈춘 1.5초 뒤에 채워집니다).
-    var remoteSections by remember { mutableStateOf<List<Section>>(emptyList()) }
-    var remoteNotes by remember { mutableStateOf<List<String>>(emptyList()) }
-    var remoteLoading by remember { mutableStateOf(false) }
+    // v1.2.1: 설정에서 켜 둔 검색 버튼만 그립니다. 설정 화면에서 돌아오면 다시 읽습니다.
+    var settings by remember { mutableStateOf(AppSettings()) }
 
     fun refreshIndexInfo() {
         scope.launch {
@@ -104,11 +108,8 @@ fun SearchRoute(
     }
 
     fun openHit(hit: Hit) {
-        // 네이버 결과는 기기 색인이 아니므로 사용 기록을 남기지 않습니다.
-        if (!Kind.isRemote(hit.kind)) {
-            scope.launch {
-                withContext(Dispatchers.IO) { database.noteUsed(hit.kind, hit.sourceKey) }
-            }
+        scope.launch {
+            withContext(Dispatchers.IO) { database.noteUsed(hit.kind, hit.sourceKey) }
         }
         when (hit.kind) {
             Kind.NOTION, Kind.DRIVE, Kind.BOOKMARK -> Openers.url(context, hit.ref)
@@ -117,9 +118,6 @@ fun SearchRoute(
             // v1.1.3: 연락처 카드를 누르면 전화앱이 아니라 연락처 앱의 상세 화면을 엽니다.
             Kind.CONTACT -> Openers.contact(context, hit.sourceKey, hit.ref)
             Kind.CALL, Kind.SMS -> Openers.dial(context, hit.ref)
-            // v1.2.0: 네이버 지도는 장소 이름으로 지도 앱 검색, 증권·쇼핑은 네이버 앱 안 브라우저로.
-            Kind.NAVER_MAP -> Openers.naverMap(context, hit.extra.ifBlank { hit.title })
-            Kind.NAVER_STOCK, Kind.NAVER_SHOP -> Openers.naverApp(context, hit.ref)
             else -> Unit
         }
     }
@@ -149,7 +147,11 @@ fun SearchRoute(
         Openers.kakao(context, hit.title, hit.ref, hit.extra)
     }
 
-    LaunchedEffect(resumeTick) { refreshIndexInfo() }
+    LaunchedEffect(resumeTick) {
+        // 설정을 바꾸고 돌아왔을 때 버튼 바가 바로 따라 바뀌도록 매번 읽습니다.
+        settings = Prefs.settings(context)
+        refreshIndexInfo()
+    }
 
     LaunchedEffect(Unit) {
         delay(160)
@@ -179,25 +181,6 @@ fun SearchRoute(
         outcome = engine.search(query)
     }
 
-    // v1.2.0: 입력을 멈추고 1.5초가 지나면 네이버 지도·증권·쇼핑을 백그라운드로 부릅니다.
-    // 키를 칠 때마다 이 효과가 취소되므로, 타자가 끝난 검색어에만 요청이 나갑니다.
-    LaunchedEffect(query) {
-        remoteSections = emptyList()
-        remoteNotes = emptyList()
-        if (query.isBlank()) {
-            remoteLoading = false
-            return@LaunchedEffect
-        }
-        remoteLoading = true
-        delay(NaverRemote.DEBOUNCE_MS)
-        val loaded = NaverRemote.search(context, query)
-        if (query.isNotBlank()) {
-            remoteSections = loaded.sections
-            remoteNotes = loaded.notes
-        }
-        remoteLoading = false
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -221,9 +204,6 @@ fun SearchRoute(
                 else -> ResultList(
                     modifier = Modifier.fillMaxSize(),
                     outcome = current,
-                    remoteSections = remoteSections,
-                    remoteLoading = remoteLoading,
-                    remoteNotes = remoteNotes,
                     onOpen = { openHit(it) },
                     onCall = { callHit(it) },
                     onSms = { smsHit(it) },
@@ -241,10 +221,19 @@ fun SearchRoute(
             )
         }
 
+        // v1.2.1: 검색창 바로 위 줄, 우측 정렬 버튼 바(엄지손가락 자리).
+        SearchButtonBar(
+            settings = settings,
+            onGoogle = { Openers.googleSearch(context, query) },
+            onMap = { Openers.naverMap(context, query) },
+            onStock = { Openers.naverStock(context, query) },
+            onShop = { Openers.naverShop(context, query) }
+        )
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
+                .padding(start = 12.dp, end = 8.dp, top = 2.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             SearchField(
@@ -253,11 +242,6 @@ fun SearchRoute(
                 focusRequester = focusRequester,
                 onSubmit = { onShowKeyboard() },
                 modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(2.dp))
-            GoogleSearchButton(
-                query = query,
-                onClick = { Openers.googleSearch(context, query) }
             )
             IconAction(R.drawable.ic_settings, "설정", onSettings, tint = TextSub, boxSize = 34, iconSize = 17)
             IconAction(R.drawable.ic_close, "닫기", onClose, tint = TextSub, boxSize = 34, iconSize = 17)
@@ -281,13 +265,63 @@ fun SearchRoute(
     }
 }
 
+/**
+ * 검색창 바로 위의 한 줄 버튼 바 (v1.2.1).
+ *
+ * 설정에서 켠 버튼만, `구글 · 지도 · 증권 · 쇼핑` 순서로 **오른쪽부터** 붙습니다.
+ * 네 버튼 모두 처음부터 끝까지 같은 모양과 고정 색(구글 파랑 · 네이버 초록)으로 그립니다.
+ * 검색어가 비어 있을 때 누르면 Openers 가 “검색어가 없습니다” 안내만 띄웁니다.
+ */
+@Composable
+private fun SearchButtonBar(
+    settings: AppSettings,
+    onGoogle: () -> Unit,
+    onMap: () -> Unit,
+    onStock: () -> Unit,
+    onShop: () -> Unit
+) {
+    val buttons = ArrayList<Triple<String, Color, () -> Unit>>(4)
+    if (settings.googleBarEnabled) buttons.add(Triple("구글", GoogleBlue, onGoogle))
+    if (settings.mapBarEnabled) buttons.add(Triple("지도", NaverGreen, onMap))
+    if (settings.stockBarEnabled) buttons.add(Triple("증권", NaverGreen, onStock))
+    if (settings.shopBarEnabled) buttons.add(Triple("쇼핑", NaverGreen, onShop))
+    if (buttons.isEmpty()) return
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        buttons.forEach { entry ->
+            SearchBarPill(label = entry.first, background = entry.second, onClick = entry.third)
+        }
+    }
+}
+
+@Composable
+private fun SearchBarPill(label: String, background: Color, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(background)
+            .clickable { onClick() }
+            .padding(horizontal = 15.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.White
+        )
+    }
+}
+
 @Composable
 private fun ResultList(
     modifier: Modifier = Modifier,
     outcome: SearchOutcome,
-    remoteSections: List<Section> = emptyList(),
-    remoteLoading: Boolean = false,
-    remoteNotes: List<String> = emptyList(),
     onOpen: (Hit) -> Unit,
     onCall: (Hit) -> Unit,
     onSms: (Hit) -> Unit,
@@ -299,7 +333,7 @@ private fun ResultList(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)
     ) {
-        if (outcome.sections.isEmpty() && remoteSections.isEmpty()) {
+        if (outcome.sections.isEmpty()) {
             item {
                 Column(
                     modifier = Modifier
@@ -308,17 +342,13 @@ private fun ResultList(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        if (remoteLoading) "네이버에서도 찾는 중" else "결과 없음",
+                        "결과 없음",
                         style = MaterialTheme.typography.titleMedium,
                         color = TextMain
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        if (remoteLoading) {
-                            "기기 색인에 없어 네이버 지도·증권·쇼핑을 확인하고 있습니다."
-                        } else {
-                            "다른 낱말로 찾아보거나, 설정에서 색인을 새로 고쳐 보세요."
-                        },
+                        "다른 낱말로 찾아보거나, 설정에서 색인을 새로 고쳐 보세요.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSub
                     )
@@ -326,7 +356,7 @@ private fun ResultList(
             }
         }
 
-        // 기기 색인 섹션 → (그 아래) 네이버 지도 → 증권 → 쇼핑
+        // v1.2.1: 기기 색인 섹션만 그립니다(네이버 목록 섹션은 버튼으로 바뀌어 없어졌습니다).
         outcome.sections.forEach { section ->
             item(key = "header-" + section.kind) {
                 SectionHeader(section.title, section.total, section.kind)
@@ -350,45 +380,6 @@ private fun ResultList(
                         label = "전체 보기 (${Formatters.count(section.total)}건)",
                         accent = section.kind == Kind.NOTION
                     ) { onSeeAll(section.kind) }
-                }
-            }
-        }
-
-        // v1.2.0: 네이버 지도 → 증권 → 쇼핑 (결과가 있는 섹션만 들어옵니다)
-        remoteSections.forEach { section ->
-            item(key = "header-" + section.kind) {
-                SectionHeader(section.title, section.total, section.kind)
-            }
-            items(items = section.hits, key = { hit -> section.kind + "-" + hit.id }) { hit ->
-                HitCard(
-                    hit = hit,
-                    onClick = { onOpen(hit) }
-                )
-            }
-        }
-
-        if (remoteLoading) {
-            item(key = "remote-loading") {
-                Text(
-                    "네이버 검색 중…",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSub,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 6.dp),
-                    textAlign = TextAlign.Center
-                )
-            }
-        } else if (remoteSections.isEmpty() && remoteNotes.isNotEmpty()) {
-            item(key = "remote-note") {
-                Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                    remoteNotes.forEach { note ->
-                        Text(
-                            note,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSub
-                        )
-                    }
                 }
             }
         }

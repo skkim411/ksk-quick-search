@@ -12,8 +12,8 @@ android {
         applicationId = "com.ksk.quicksearch"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.2.0"
+        versionCode = 9
+        versionName = "1.2.1"
         vectorDrawables { useSupportLibrary = true }
     }
 
@@ -65,5 +65,6 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     // v1.1.5: 순수 로직(연락처 색인 변환 · 이름순 정렬) JVM 단위 테스트
+    // v1.2.1: 검색 버튼 바가 만드는 구글·네이버 주소 인코딩 테스트
     testImplementation("junit:junit:4.13.2")
 }

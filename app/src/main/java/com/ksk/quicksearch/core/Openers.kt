@@ -137,7 +137,7 @@ object Openers {
             toast(context, "검색어가 없습니다")
             return false
         }
-        val uri = Uri.parse("https://www.google.com/search?q=" + Uri.encode(trimmed))
+        val uri = Uri.parse(SearchLinks.google(trimmed))
         val chrome = Intent(Intent.ACTION_VIEW, uri).setPackage(CHROME_PACKAGE)
         if (tryStart(context, chrome)) return true
         if (tryStart(context, Intent(Intent.ACTION_VIEW, uri))) return true
@@ -146,7 +146,7 @@ object Openers {
     }
 
     /**
-     * 네이버 지도 앱을 엽니다 (v1.2.0).
+     * 네이버 지도 앱에서 검색어를 찾습니다.
      *
      * `nmap://search?query=...` 로 지도 앱을 먼저 부르고, 지도 앱이 없거나 받지 않으면
      * 네이버 지도 웹(map.naver.com)으로 넘어갑니다.
@@ -154,31 +154,40 @@ object Openers {
     fun naverMap(context: Context, query: String): Boolean {
         val text = query.trim()
         if (text.isEmpty()) {
-            toast(context, "장소 이름이 없습니다")
+            toast(context, "검색어가 없습니다")
             return false
         }
-        val deep = "nmap://search?query=" + Uri.encode(text) + "&appname=" + context.packageName
-        if (tryStart(context, Intent(Intent.ACTION_VIEW, Uri.parse(deep)))) return true
-        val web = "https://map.naver.com/p/search/" + Uri.encode(text)
-        if (tryStart(context, Intent(Intent.ACTION_VIEW, Uri.parse(web)))) return true
+        if (tryStart(context, Intent(Intent.ACTION_VIEW, Uri.parse(SearchLinks.naverMapApp(text, context.packageName))))) {
+            return true
+        }
+        if (tryStart(context, Intent(Intent.ACTION_VIEW, Uri.parse(SearchLinks.naverMapWeb(text))))) return true
         toast(context, "지도를 열 수 없습니다")
         return false
     }
 
-    /**
-     * 네이버 앱 안의 브라우저로 링크를 엽니다 (v1.2.0 — 증권·쇼핑 결과).
-     * 네이버 앱이 없으면 기본 브라우저로 같은 주소를 엽니다.
-     */
-    fun naverApp(context: Context, url: String): Boolean {
-        val link = url.trim()
-        if (link.isEmpty()) {
-            toast(context, "열 주소가 없습니다")
+    /** 네이버 앱 안 브라우저로 증권 검색을 엽니다(앱이 없으면 기본 브라우저). */
+    fun naverStock(context: Context, query: String): Boolean =
+        naverInApp(context, query, SearchLinks.naverStockApp(query), SearchLinks.naverStockWeb(query), "증권")
+
+    /** 네이버 앱 안 브라우저로 쇼핑 검색을 엽니다(앱이 없으면 기본 브라우저). */
+    fun naverShop(context: Context, query: String): Boolean =
+        naverInApp(context, query, SearchLinks.naverShopApp(query), SearchLinks.naverShopWeb(query), "쇼핑")
+
+    /** 네이버 앱 딥링크를 먼저 시도하고, 실패하면 같은 내용의 웹 주소를 엽니다. */
+    private fun naverInApp(
+        context: Context,
+        query: String,
+        appLink: String,
+        webUrl: String,
+        label: String
+    ): Boolean {
+        if (query.trim().isEmpty()) {
+            toast(context, "검색어가 없습니다")
             return false
         }
-        val deep = "naversearchapp://inappbrowser?url=" + Uri.encode(link) + "&target=inapp&version=11"
-        if (tryStart(context, Intent(Intent.ACTION_VIEW, Uri.parse(deep)))) return true
-        if (tryStart(context, Intent(Intent.ACTION_VIEW, Uri.parse(link)))) return true
-        toast(context, "링크를 열 수 없습니다")
+        if (tryStart(context, Intent(Intent.ACTION_VIEW, Uri.parse(appLink)))) return true
+        if (tryStart(context, Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)))) return true
+        toast(context, "네이버 $label 을(를) 열 수 없습니다")
         return false
     }
 

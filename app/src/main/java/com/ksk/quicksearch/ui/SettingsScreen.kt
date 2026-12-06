@@ -50,8 +50,6 @@ import com.ksk.quicksearch.data.IndexStat
 import com.ksk.quicksearch.data.SearchDatabase
 import com.ksk.quicksearch.data.SyncResult
 import com.ksk.quicksearch.index.AppIndexer
-import com.ksk.quicksearch.naver.NaverApi
-import com.ksk.quicksearch.naver.NaverText
 import com.ksk.quicksearch.sync.SyncEngine
 import com.ksk.quicksearch.ui.theme.AccentColor
 import com.ksk.quicksearch.ui.theme.BgColor
@@ -85,12 +83,11 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
     var driveSecret by remember { mutableStateOf("") }
     var bookmarkFileName by remember { mutableStateOf("") }
 
-    // v1.2.0: 네이버 외부 검색 토글과 API 키
-    var naverMap by remember { mutableStateOf(true) }
-    var naverStock by remember { mutableStateOf(true) }
-    var naverShop by remember { mutableStateOf(true) }
-    var naverClientId by remember { mutableStateOf("") }
-    var naverSecret by remember { mutableStateOf("") }
+    // v1.2.1: 검색 버튼 바 토글 4개 (구글 · 지도 · 증권 · 쇼핑)
+    var googleBar by remember { mutableStateOf(true) }
+    var mapBar by remember { mutableStateOf(true) }
+    var stockBar by remember { mutableStateOf(true) }
+    var shopBar by remember { mutableStateOf(true) }
 
     // v1.1.5: 앱 단축어 (설치 앱 목록 · 단축어 맵 · 선택한 앱 · 입력 중인 단축어)
     var installedApps by remember { mutableStateOf<List<AppIndexer.InstalledApp>>(emptyList()) }
@@ -154,11 +151,10 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                 driveClientId = loaded.driveClientId
                 driveSecret = loaded.driveClientSecret
                 bookmarkFileName = loaded.bookmarkFileName
-                naverMap = loaded.naverMapEnabled
-                naverStock = loaded.naverStockEnabled
-                naverShop = loaded.naverShopEnabled
-                naverClientId = loaded.naverClientId
-                naverSecret = loaded.naverClientSecret
+                googleBar = loaded.googleBarEnabled
+                mapBar = loaded.mapBarEnabled
+                stockBar = loaded.stockBarEnabled
+                shopBar = loaded.shopBarEnabled
                 loadedOnce = true
             }
             stats = withContext(Dispatchers.IO) { database.stats() }
@@ -181,75 +177,21 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
         driveClientId = driveClientId.trim(),
         driveClientSecret = driveSecret.trim(),
         bookmarkFileName = bookmarkFileName.trim(),
-        naverMapEnabled = naverMap,
-        naverStockEnabled = naverStock,
-        naverShopEnabled = naverShop,
-        naverClientId = naverClientId.trim(),
-        naverClientSecret = naverSecret.trim()
+        googleBarEnabled = googleBar,
+        mapBarEnabled = mapBar,
+        stockBarEnabled = stockBar,
+        shopBarEnabled = shopBar
     )
 
-    /** v1.2.0: 토글은 누르는 즉시 저장해 검색 화면에 바로 반영합니다. */
-    fun toggleNaver(kind: String, enabled: Boolean) {
-        when (kind) {
-            "map" -> naverMap = enabled
-            "stock" -> naverStock = enabled
-            "shop" -> naverShop = enabled
+    /** v1.2.1: 버튼 토글은 누르는 즉시 저장해 검색 화면에 바로 반영합니다. */
+    fun toggleBar(key: String, enabled: Boolean) {
+        when (key) {
+            "google" -> googleBar = enabled
+            "map" -> mapBar = enabled
+            "stock" -> stockBar = enabled
+            "shop" -> shopBar = enabled
         }
-        scope.launch { Prefs.setNaverToggle(context, kind, enabled) }
-    }
-
-    /** v1.2.0: 입력한 Client ID·Secret 으로 네이버 API를 한 번 불러 보고 결과를 알려 줍니다. */
-    fun testNaver() {
-        if (busy != null) return
-        val id = naverClientId.trim()
-        val secret = naverSecret.trim()
-        scope.launch {
-            busy = "naver"
-            Prefs.save(context, currentSettings())
-            val report = withContext(Dispatchers.IO) {
-                val parts = ArrayList<String>(3)
-                val stock = try {
-                    NaverApi.searchStock("삼성전자", 3)
-                } catch (t: Throwable) {
-                    emptyList()
-                }
-                parts.add("증권 " + stock.size + "건")
-                if (id.isEmpty() || secret.isEmpty()) {
-                    parts.add("지도·쇼핑은 Client ID/Secret 입력 필요")
-                } else {
-                    val map = try {
-                        NaverApi.searchLocal("강남역", id, secret, 3)
-                    } catch (t: Throwable) {
-                        if (NaverText.isAuthError(t.message.orEmpty())) {
-                            parts.add("지도 인증 실패(401)")
-                        } else {
-                            parts.add("지도 실패 · " + (t.message ?: "응답 없음").take(40))
-                        }
-                        emptyList()
-                    }
-                    if (map.isNotEmpty()) parts.add("지도 " + map.size + "건")
-                    val shop = try {
-                        NaverApi.searchShop("무선이어폰", id, secret, 3)
-                    } catch (t: Throwable) {
-                        emptyList()
-                    }
-                    if (shop.isNotEmpty()) parts.add("쇼핑 " + shop.size + "건")
-                }
-                parts
-            }
-            message = "네이버 확인 · " + report.joinToString(" · ")
-            busy = null
-        }
-    }
-
-    fun saveNaver() {
-        if (busy != null) return
-        scope.launch {
-            busy = "naver"
-            Prefs.save(context, currentSettings())
-            message = "네이버 설정을 저장했습니다"
-            busy = null
-        }
+        scope.launch { Prefs.setBarToggle(context, key, enabled) }
     }
 
     fun sync(kind: String) {
@@ -621,63 +563,37 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                 }
             }
 
-            // v1.2.0: 네이버 외부 검색 — 토글 3개와 오픈 API 키
+            // v1.2.1: 검색 버튼 바 — 검색창 바로 위에 놓이는 버튼 4개의 ON/OFF
             item {
-                SettingCard("네이버 검색") {
+                SettingCard("검색 버튼 바") {
                     Text(
-                        "기기 색인 결과 아래에 네이버 지도 → 네이버 증권 → 네이버 쇼핑 순서로 덧붙입니다. " +
-                            "입력을 멈춘 1.5초 뒤에 백그라운드로 찾으므로 기기 검색 속도는 그대로입니다.",
+                        "검색창 바로 위 오른쪽에 놓이는 버튼입니다. 검색어를 넣고 누르면 구글 · 네이버 지도 · 네이버 증권 · 네이버 쇼핑으로 넘깁니다. " +
+                            "네 버튼 모두 같은 모양과 고정 색으로 늘 보이고, 검색어가 비어 있으면 \"검색어가 없습니다\" 안내만 띄웁니다.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSub
                     )
+                    ToggleRow(
+                        title = "구글 검색",
+                        detail = "크롬으로 구글 검색",
+                        checked = googleBar
+                    ) { toggleBar("google", it) }
                     ToggleRow(
                         title = "네이버 지도",
-                        detail = "장소·주소·음식점 (지역 검색)",
-                        checked = naverMap
-                    ) { toggleNaver("map", it) }
+                        detail = "네이버 지도 앱에서 장소 검색",
+                        checked = mapBar
+                    ) { toggleBar("map", it) }
                     ToggleRow(
                         title = "네이버 증권",
-                        detail = "주식·지수 종목과 코드",
-                        checked = naverStock
-                    ) { toggleNaver("stock", it) }
+                        detail = "네이버 앱에서 종목·지수 검색",
+                        checked = stockBar
+                    ) { toggleBar("stock", it) }
                     ToggleRow(
                         title = "네이버 쇼핑",
-                        detail = "상품과 최저가",
-                        checked = naverShop
-                    ) { toggleNaver("shop", it) }
+                        detail = "네이버 앱에서 상품 검색",
+                        checked = shopBar
+                    ) { toggleBar("shop", it) }
                     Text(
-                        "네이버 지도·쇼핑은 네이버 오픈 API를 씁니다. developers.naver.com → 내 애플리케이션 → " +
-                            "애플리케이션 등록 → 사용 API에서 '검색'을 고르면 Client ID와 Client Secret이 나옵니다. " +
-                            "네이버 증권은 키 없이 동작합니다.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSub
-                    )
-                    LabeledField(
-                        label = "Naver Client ID",
-                        value = naverClientId,
-                        onValueChange = { naverClientId = it },
-                        hint = "예: AbCdEfGhIjK_12345678",
-                        password = false
-                    )
-                    LabeledField(
-                        label = "Naver Client Secret",
-                        value = naverSecret,
-                        onValueChange = { naverSecret = it },
-                        hint = "보안 비밀 값"
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.weight(1f)) {
-                            PrimaryButton(
-                                text = if (busy == "naver") "확인 중…" else "저장",
-                                enabled = busy == null
-                            ) { saveNaver() }
-                        }
-                        Box(Modifier.weight(1f)) {
-                            SecondaryButton(text = "연결 확인", enabled = busy == null) { testNaver() }
-                        }
-                    }
-                    Text(
-                        "키는 이 기기 안에만 저장되고, 검색할 때 네이버 서버로만 전달됩니다.",
+                        "앱이 없으면 같은 내용을 기본 브라우저로 엽니다. 끈 버튼은 검색창 위 줄에서 바로 사라집니다.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSub
                     )
@@ -734,11 +650,12 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                     InfoRow("앱 버전", BuildConfig.VERSION_NAME)
                     InfoRow("검색 엔진", "메모리 색인 · " + engineName)
                     InfoRow("특징", "초성 검색 · 1회 패스 · 1~5ms")
-                    InfoRow("외부 검색", "네이버 지도·증권·쇼핑 (1.5초 뒤)")
+                    InfoRow("검색 버튼", "구글 · 지도 · 증권 · 쇼핑")
                     InfoRow("동기화 주기", "6시간마다 (백그라운드)")
                     Text(
                         "검색은 전부 기기 안 색인에서 처리됩니다. 노션·드라이브는 제목과 링크만 받아 로컬에 저장합니다. " +
-                            "예외로 북마크 파일(bookmarks.html)만 본문을 받아 제목·주소·폴더를 색인합니다.",
+                            "예외로 북마크 파일(bookmarks.html)만 본문을 받아 제목·주소·폴더를 색인하고, " +
+                            "검색창 위 버튼을 눌렀을 때만 그 검색어를 구글·네이버로 넘깁니다.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSub
                     )
