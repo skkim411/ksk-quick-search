@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  v1.2.8: 국가법령정보(law.go.kr) 버튼의 폴백 엠블럼 — 법의 상징인 저울(balance)을 라인으로 그렸습니다.
+  공식 앱(com.insideinfo.KoreaLawHybrid)이 설치돼 있으면 그 앱 아이콘을 먼저 쓰고, 없을 때만 이 심볼을 씁니다.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M12,4.2v14.6M8.4,20.4h7.2M3.4,6.4h17.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.6" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M3.4,6.4v2.6M20.6,6.4v2.6"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.4" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M1.2,9a2.2,2.2 0 0 0 4.4,0zM18.4,9a2.2,2.2 0 0 0 4.4,0z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,2.4a1.4,1.4 0 1 1 0,2.8a1.4,1.4 0 1 1 0,-2.8z" />
+</vector>

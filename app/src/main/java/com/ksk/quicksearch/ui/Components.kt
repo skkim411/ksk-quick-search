@@ -3,6 +3,7 @@ package com.ksk.quicksearch.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,13 +25,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -39,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.drawable.toBitmap
 import com.ksk.quicksearch.R
 import com.ksk.quicksearch.core.Formatters
 import com.ksk.quicksearch.core.Kind
@@ -51,59 +59,135 @@ import com.ksk.quicksearch.ui.theme.TextMain
 import com.ksk.quicksearch.ui.theme.TextSub
 
 /**
- * v1.2.2: 검색창 위 세로 버튼 줄에 쓰는 **원형 라인 버튼**.
+ * v1.2.8: 검색창 위 세로 아이콘 줄에 쓰는 **원형 버튼**.
  *
- * 배경을 채우지 않고 1.5dp 원형 외곽선만 두르며, 안쪽 아이콘도 같은 포인트 색([color])으로 그립니다.
- * 검색어 유무와 상관없이 이 모양과 색이 그대로 유지됩니다.
+ * v1.2.2의 원형 라인 버튼을 세로 높이에 맞춰 **크기를 바꿀 수 있게** 넓혔습니다.
  *
- * @param iconRes 안쪽에 그릴 아이콘. [dots]가 true면 쓰지 않습니다.
- * @param dots 가운데에 점 3개(`···`)를 그립니다(더보기·접기 버튼).
- * @param letter 아이콘 대신 그릴 글자(여울 `여`, 솔이 `솔`, 감지된 앱 첫 글자).
- * @param sizeDp 버튼 지름(v1.2.3: 10개까지 쌓을 수 있게 기본 34dp).
+ *  - [appIcon] 이 있으면(폰에 그 앱이 설치돼 있으면) 그 앱의 실제 아이콘을 원형으로 잘라 그대로 그립니다.
+ *  - 없으면 1.5dp 원형 외곽선 + 같은 색 아이콘(또는 글자·자음 캐릭터)로 그립니다.
+ *
+ * @param sizeDp 버튼 지름(dp). [com.ksk.quicksearch.core.RailFit] 이 정한 값을 그대로 받습니다.
+ * @param iconRes 안쪽에 그릴 벡터 아이콘(원형 라인 스타일).
+ * @param letter 아이콘 대신 그릴 글자(감지된 앱의 첫 글자 등).
+ * @param character 여울 `ㅍ` · 솔이 `ㄹ` 처럼 **자음 캐릭터**로 그릴 글자. 조금 크게, 둥근 테두리와 함께 그립니다.
  */
 @Composable
-fun CircleLineButton(
+fun RailButton(
     label: String,
     color: Color,
+    sizeDp: Float,
     onClick: () -> Unit,
     iconRes: Int? = null,
-    dots: Boolean = false,
     letter: String? = null,
-    sizeDp: Int = 34
+    character: String? = null,
+    appIcon: ImageBitmap? = null
 ) {
+    if (appIcon != null) {
+        Image(
+            bitmap = appIcon,
+            contentDescription = label,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .size(sizeDp.dp)
+                .clip(CircleShape)
+                .clickable(onClickLabel = label) { onClick() }
+        )
+        return
+    }
+
+    val stroke = (sizeDp / 34f * 1.5f).coerceAtLeast(1f)
     Box(
         modifier = Modifier
             .size(sizeDp.dp)
             .clip(CircleShape)
-            .border(width = 1.5.dp, color = color, shape = CircleShape)
+            .border(width = stroke.dp, color = color, shape = CircleShape)
             .clickable(onClickLabel = label) { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        if (dots) {
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                repeat(3) {
-                    Box(
-                        modifier = Modifier
-                            .size(3.dp)
-                            .clip(CircleShape)
-                            .background(color)
-                    )
-                }
-            }
-        } else if (iconRes != null) {
-            Icon(
+        when {
+            character != null -> CharacterMark(letter = character, color = color, sizeDp = sizeDp)
+            iconRes != null -> Icon(
                 painter = painterResource(id = iconRes),
                 contentDescription = label,
                 tint = color,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size((sizeDp * 18f / 34f).dp)
             )
-        } else if (!letter.isNullOrBlank()) {
-            Text(
+            !letter.isNullOrBlank() -> Text(
                 text = letter,
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = (sizeDp * 13f / 34f).sp,
+                    fontWeight = FontWeight.Medium
+                ),
                 color = color
             )
         }
+    }
+}
+
+/**
+ * v1.2.8: 여울(`ㅍ`) · 솔이(`ㄹ`) 캐릭터.
+ *
+ * 둥근 버튼 안에 지정된 자음을 그 색으로 그립니다. 버튼이 충분히 크면(30dp 이상)
+ * 자음 위에 **두 눈**을 작게 찍어 캐릭터처럼 보이게 하고, 작을 때는 자음 실루엣만 깔끔하게 남깁니다.
+ */
+@Composable
+private fun CharacterMark(letter: String, color: Color, sizeDp: Float) {
+    if (sizeDp < 30f) {
+        Text(
+            text = letter,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontSize = (sizeDp * 0.60f).sp,
+                fontWeight = FontWeight.Bold
+            ),
+            color = color
+        )
+        return
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy((sizeDp * 0.12f).dp)) {
+            repeat(2) {
+                Box(
+                    modifier = Modifier
+                        .size((sizeDp * 0.11f).dp)
+                        .clip(CircleShape)
+                        .background(color)
+                )
+            }
+        }
+        Text(
+            text = letter,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontSize = (sizeDp * 0.46f).sp,
+                lineHeight = (sizeDp * 0.50f).sp,
+                fontWeight = FontWeight.Bold
+            ),
+            color = color,
+            modifier = Modifier.offset(y = (-sizeDp * 0.02f).dp)
+        )
+    }
+}
+
+/**
+ * v1.2.8: 버튼 안쪽에 쓸 **설치된 앱의 실제 아이콘**. 앞에서부터 시도해 처음 읽힌 것을 씁니다.
+ * 단위 테스트·미설치 환경에서는 null 이 되어 기존 원형 라인 심볼로 그려집니다.
+ */
+@Composable
+fun rememberAppIcon(packages: List<String>): ImageBitmap? {
+    if (packages.isEmpty()) return null
+    val context = LocalContext.current
+    val key = packages.joinToString("|")
+    return remember(key) {
+        var found: ImageBitmap? = null
+        for (pkg in packages) {
+            found = runCatching {
+                context.packageManager.getApplicationIcon(pkg).toBitmap(144, 144).asImageBitmap()
+            }.getOrNull()
+            if (found != null) break
+        }
+        found
     }
 }
 
@@ -194,6 +278,10 @@ fun SearchField(
  * 그 선에서 2dp(약 5~6px) 아래에 아이콘·소제목·건수를 놓습니다.
  * v1.2.6 의 drawBehind 오프셋 방식은 없애고, 위에서부터 `선(전체 너비) → Spacer(2.dp) → 아이콘 + 소제목 줄`
  * 순서로 세로로 쌓았습니다.
+ *
+ * v1.2.8: **들여쓰기를 없앴습니다.** 구분선 시작점 · 소제목 아이콘의 눈에 보이는 왼쪽 끝 ·
+ * 결과값 카드의 [KindMark] 왼쪽 끝이 모두 같은 x 좌표에 서게 맞춥니다.
+ * (v1.2.7까지는 줄에 start 4dp, 결과 카드에 start 11dp 가 붙어 세 줄의 시작선이 서로 어긋났습니다.)
  */
 @Composable
 fun SectionHeader(
@@ -217,7 +305,7 @@ fun SectionHeader(
             Spacer(Modifier.height(2.dp))
         }
         Row(
-            modifier = Modifier.padding(start = 4.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (kind != null) {
@@ -226,7 +314,10 @@ fun SectionHeader(
                     contentDescription = Kind.label(kind),
                     tint = AccentColor,
                     // v1.2.6: 소제목 아이콘을 13dp → 20dp 로 키웠습니다.
-                    modifier = Modifier.size(20.dp)
+                    // v1.2.8: 벡터마다 다른 안쪽 여백만큼 왼쪽으로 당겨 **그림의 왼쪽 끝**을 구분선·결과값과 맞춥니다.
+                    modifier = Modifier
+                        .size(20.dp)
+                        .offset(x = (-kindIconStartInsetDp(kind)).dp)
                 )
             } else {
                 Text("•", style = MaterialTheme.typography.titleMedium, color = AccentColor)
@@ -241,6 +332,26 @@ fun SectionHeader(
             )
         }
     }
+}
+
+/**
+ * v1.2.8: 소제목 아이콘(20dp)의 벡터 안쪽 왼쪽 여백(dp).
+ *
+ * 벡터는 24 칸 중 가운데에 그림이 있어(예: ic_app 은 x=5 부터) 그냥 두면 아이콘 그림이
+ * 구분선·결과값보다 1.7~4.2dp 오른쪽에서 시작합니다. 그 차이만큼 왼쪽으로 당겨
+ * 세 줄의 시작선을 눈으로 보아도 같게 만듭니다.
+ */
+private fun kindIconStartInsetDp(kind: String): Float = when (kind) {
+    Kind.APP -> 4.17f
+    Kind.NOTION -> 2.25f
+    Kind.DRIVE -> 1.67f
+    Kind.BOOKMARK -> 3.33f
+    Kind.CONTACT -> 3.33f
+    Kind.FILE -> 3.33f
+    Kind.SMS -> 1.67f
+    Kind.CALL -> 2.50f
+    Kind.PHONE_SECTION -> 2.50f
+    else -> 2.50f
 }
 
 /** 결과 종류를 한눈에 구분하는 아이콘. */
@@ -298,10 +409,11 @@ fun HitCard(
 ) {
     Row(
         // v1.2.6: 카드 배경·둥근 모서리를 없애 배경 없는 한 줄로 그립니다.
+        // v1.2.8: 왼쪽 들여쓰기를 없애(0dp) [KindMark] 왼쪽 끝이 소제목 구분선·아이콘과 같은 선에 서게 합니다.
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() }
-            .padding(horizontal = 11.dp, vertical = 3.dp),
+            .padding(start = 0.dp, end = 11.dp, top = 3.dp, bottom = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         KindMark(hit.kind)

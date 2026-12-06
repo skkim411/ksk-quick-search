@@ -157,6 +157,34 @@ class ResultListScreenshotTest {
         return false
     }
 
+    /** v1.2.8: 강조색(주황) 계열인가 — 가장자리 안티에일리어싱 픽셀까지 포함합니다. */
+    private fun isAccentish(pixel: Int): Boolean {
+        val r = (pixel shr 16) and 0xFF
+        val g = (pixel shr 8) and 0xFF
+        val b = pixel and 0xFF
+        return r > 90 && r >= g + 30 && g >= b
+    }
+
+    /** v1.2.8: 한 행에서 강조색 계열 픽셀이 처음 나타나는 x(없으면 -1). */
+    private fun firstAccent(bitmap: Bitmap, y: Int, x1: Int = bitmap.width): Int {
+        for (x in 0 until x1) {
+            if (isAccentish(bitmap.getPixel(x, y))) return x
+        }
+        return -1
+    }
+
+    /** v1.2.8: 한 행에서 밝기(회색) 30 이상인 픽셀이 처음 나타나는 x(결과 카드의 아이콘 칸 배경을 찾습니다). */
+    private fun firstBright(bitmap: Bitmap, y: Int): Int {
+        for (x in 0 until bitmap.width) {
+            val pixel = bitmap.getPixel(x, y)
+            val r = (pixel shr 16) and 0xFF
+            val g = (pixel shr 8) and 0xFF
+            val b = pixel and 0xFF
+            if (r >= 30 && g >= 30 && b >= 30) return x
+        }
+        return -1
+    }
+
     private fun lineRows(bitmap: Bitmap): List<IntRange> = lineBands(bitmap)
 
     @Test
@@ -239,6 +267,58 @@ class ResultListScreenshotTest {
     }
 
     @Test
+    fun `v128 좌측 정렬 - 구분선 아이콘 결과값이 같은 선에서 시작한다`() {
+        composeRule.setContent {
+            KskTheme {
+                ResultList(
+                    modifier = Modifier.fillMaxSize().background(Color(0xFF121212)),
+                    outcome = outcome(),
+                    bottomInset = 0,
+                    endInsetDp = 12,
+                    onOpen = {},
+                    onCall = {},
+                    onSms = {},
+                    onKakao = {},
+                    onSeeAll = {}
+                )
+            }
+        }
+        val bitmap = capture("v128_left_alignment")
+
+        val line = lineRows(bitmap).first()
+        val lineLeft = firstAccent(bitmap, (line.first + line.last) / 2).coerceAtLeast(0)
+
+        // 소제목 아이콘: 구분선 바로 아래(2dp + 아이콘 20dp) 띠 안에서 강조색이 처음 나타나는 x
+        val iconScanFrom = line.last + 3
+        val iconScanTo = line.last + (18 * pxPerDp).toInt()
+        var iconLeft = Int.MAX_VALUE
+        for (y in iconScanFrom..iconScanTo) {
+            val x = firstAccent(bitmap, y, lineLeft + (14 * pxPerDp).toInt())
+            if (x >= 0) iconLeft = minOf(iconLeft, x)
+        }
+        assertTrue("소제목 아이콘을 찾지 못했습니다", iconLeft != Int.MAX_VALUE)
+
+        // 결과값(KindMark) 아이콘 칸의 왼쪽 끝: 머리글 아래 카드부터 첫 밝은 픽셀
+        val cardTop = line.last + (26 * pxPerDp).toInt()
+        var cardLeft = Int.MAX_VALUE
+        for (y in cardTop until bitmap.height) {
+            val x = firstBright(bitmap, y)
+            if (x >= 0) cardLeft = minOf(cardLeft, x)
+        }
+        assertTrue("결과 카드 아이콘 칸을 찾지 못했습니다", cardLeft != Int.MAX_VALUE)
+
+        val tolerancePx = 4 // 1.3dp — 안티에일리어싱 여유
+        assertTrue(
+            "소제목 아이콘 왼쪽 끝(${iconLeft}px)이 구분선 시작(${lineLeft}px)과 ${tolerancePx}px 이상 떨어져 있습니다",
+            abs(iconLeft - lineLeft) <= tolerancePx
+        )
+        assertTrue(
+            "결과값 아이콘 칸 왼쪽 끝(${cardLeft}px)이 구분선 시작(${lineLeft}px)과 ${tolerancePx}px 이상 떨어져 있습니다",
+            abs(cardLeft - lineLeft) <= tolerancePx
+        )
+    }
+
+    @Test
     fun `결과 간격 1-3 축소`() {
         composeRule.setContent {
             KskTheme {
@@ -274,8 +354,9 @@ class ResultListScreenshotTest {
         // 결과 한 줄의 제목 글자(TextMain)가 있는 y 구간을 카드 단위로 묶어 카드 사이 간격(피치)을 잽니다.
         // 카드 높이 = 제목·부제 글줄(약 35dp) + 위아래 패딩 3dp×2 + 항목 간격 2dp = 8dp 의 빈줄.
         // v1.2.6 은 위아래 패딩 9dp×2 + 간격 6dp = 24dp 의 빈줄이었습니다.
-        val titleX0 = ((12 + 11 + 27 + 9) * pxPerDp).toInt()
-        val titleX1 = ((12 + 11 + 27 + 9) * pxPerDp).toInt() + 400
+        // v1.2.8: 결과 카드의 왼쪽 들여쓰기가 11dp → 0dp 로 줄어 제목이 27+9dp 만큼 앞에서 시작합니다.
+        val titleX0 = ((12 + 0 + 27 + 9) * pxPerDp).toInt()
+        val titleX1 = ((12 + 0 + 27 + 9) * pxPerDp).toInt() + 400
         val groups = ArrayList<IntRange>()
         var start = -1
         var prev = -1

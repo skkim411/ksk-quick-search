@@ -665,9 +665,9 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
             item {
                 SettingCard("검색 버튼") {
                     Text(
-                        "검색창 바로 위 오른쪽 끝에 세로로 쌓이는 원형 라인 버튼입니다. 검색어를 넣고 누르면 구글 · 네이버 지도 · 네이버 증권 · 네이버 쇼핑으로 넘깁니다. " +
-                            "모든 버튼이 배경 없이 외곽선과 아이콘만 포인트 색으로 그리고, 검색어가 비어 있으면 \"검색어가 없습니다\" 안내만 띄웁니다. " +
-                            "v1.2.3부터는 10개까지 ··· 없이 우측 줄에 그대로 보이고, 10개를 넘으면 위 10개 아래 ··· 버튼으로 나머지를 펼쳐 볼 수 있습니다.",
+                        "검색창 바로 위 오른쪽 끝에 세로로 쌓이는 원형 버튼입니다. 검색어를 넣고 누르면 구글 · 네이버 지도 · 네이버 증권 · 네이버 쇼핑으로 넘깁니다. " +
+                            "v1.2.8부터는 버튼 안쪽에 폰에 설치된 그 앱의 실제 아이콘을 그대로 넣고(크롬 · 유튜브 · 국가법령정보 · 네이버 지도 등), 아이콘을 읽지 못할 때만 원형 라인 심볼로 그립니다. " +
+                            "켜 둔 버튼은 `···` 없이 항상 전부 보이고, 화면이 좁으면 버튼이 조금씩 작아져 다 들어갑니다. 검색어가 비어 있으면 \"검색어가 없습니다\" 안내만 띄웁니다.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSub
                     )
@@ -694,18 +694,18 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                     // v1.2.4: 국가법령정보(law.go.kr) 바로 검색
                     ToggleRow(
                         title = "국가법령정보",
-                        detail = "법령명·조문을 law.go.kr 에서 바로 검색 · 인디고 법",
+                        detail = "법령명·조문을 law.go.kr 에서 바로 검색 · 공식 앱 아이콘(없으면 인디고 저울)",
                         checked = lawBar
                     ) { toggleBar(SearchButtons.LAW, it) }
                     // v1.2.3: Pickle 바로 실행 버튼 2개
                     ToggleRow(
                         title = "여울 (메인 Pickle)",
-                        detail = "라벨이 Pickle 인 앱을 찾아 바로 실행 · 청록 여",
+                        detail = "라벨이 Pickle 인 앱을 찾아 바로 실행 · 연분홍 \"ㅍ\" 캐릭터",
                         checked = pickleBar
                     ) { toggleBar(SearchButtons.PICKLE, it) }
                     ToggleRow(
                         title = "솔이 (보안폴더)",
-                        detail = "보안폴더를 바로 열기 · 보라 솔",
+                        detail = "보안폴더를 바로 열기 · 하늘색 \"ㄹ\" 캐릭터",
                         checked = secureFolderBar
                     ) { toggleBar(SearchButtons.SECURE_FOLDER, it) }
                     Text(
@@ -722,7 +722,7 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                         color = TextMain
                     )
                     Text(
-                        "위 · 아래로 순서를 바꾸고, '빈 공간 추가' 로 아이콘 사이를 띄웁니다. 빈 공간도 한 칸으로 세어 10개를 넘으면 ··· 뒤로 접힙니다.",
+                        "위 · 아래로 순서를 바꾸고, '빈 공간 추가' 로 아이콘 사이를 띄웁니다. 빈 공간도 한 칸으로 세어, 켜 둔 버튼은 몇 개든 `···` 없이 레일에 전부 나옵니다(자리가 모자라면 크기가 줄어듭니다).",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSub
                     )
@@ -754,7 +754,7 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
             item {
                 SettingCard("감지된 검색 가능 앱") {
                     Text(
-                        "기기에 설치된 앱 중 검색어를 넘겨받을 수 있는 앱을 자동으로 찾았습니다. 스위치를 켜면 검색창 위 오른쪽 줄에 그 앱의 원형 버튼(첫 글자)이 생기고, " +
+                        "기기에 설치된 앱 중 검색어를 넘겨받을 수 있는 앱을 자동으로 찾았습니다. 스위치를 켜면 검색창 위 오른쪽 줄에 그 앱의 원형 버튼(그 앱의 실제 아이콘)이 생기고, " +
                             "검색어를 넣고 누르면 앱 안 검색 화면이 바로 열립니다. 크롬 · 네이버 지도 · 네이버(증권·쇼핑)는 위 고정 버튼과 겹쳐 제외했습니다.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSub

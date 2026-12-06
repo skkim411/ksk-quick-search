@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v1.2.8: 유튜브 재생 심볼 — 둥근 사각형 외곽선 + 재생 삼각형. Compose 쪽 tint(#FF0000)로 색을 입힙니다. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M5.8,5.6h12.4a2.6,2.6 0 0 1 2.6,2.6v7.6a2.6,2.6 0 0 1 -2.6,2.6H5.8a2.6,2.6 0 0 1 -2.6,-2.6V8.2a2.6,2.6 0 0 1 2.6,-2.6z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.6" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10.2,9.1l5.2,2.9 -5.2,2.9z" />
+</vector>

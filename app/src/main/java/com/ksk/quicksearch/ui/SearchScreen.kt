@@ -3,6 +3,7 @@ package com.ksk.quicksearch.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,8 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,7 +32,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +46,7 @@ import com.ksk.quicksearch.core.Kind
 import com.ksk.quicksearch.core.Openers
 import com.ksk.quicksearch.core.Prefs
 import com.ksk.quicksearch.core.SearchButtons
+import com.ksk.quicksearch.core.RailFit
 import com.ksk.quicksearch.core.SearchableAppScanner
 import com.ksk.quicksearch.data.Hit
 import com.ksk.quicksearch.data.HitSort
@@ -61,10 +60,10 @@ import com.ksk.quicksearch.ui.theme.BgColor
 import com.ksk.quicksearch.ui.theme.CardColor
 import com.ksk.quicksearch.ui.theme.LawIndigo
 import com.ksk.quicksearch.ui.theme.NaverGreen
-import com.ksk.quicksearch.ui.theme.SoliPurple
+import com.ksk.quicksearch.ui.theme.SoliSky
 import com.ksk.quicksearch.ui.theme.TextMain
 import com.ksk.quicksearch.ui.theme.TextSub
-import com.ksk.quicksearch.ui.theme.YeoulCyan
+import com.ksk.quicksearch.ui.theme.YeoulPink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -76,11 +75,12 @@ import kotlinx.coroutines.withContext
  *  - 결과 목록은 위쪽을 가득 채우고, 검색창은 **맨 아래**에 붙습니다.
  *  - 키보드가 올라오면 ime 인셋만큼 화면이 줄어 검색창이 키보드 바로 위에 붙고,
  *    키보드가 내려가면 시스템 내비게이션 바 위(=화면 최하단)에 붙습니다.
- *  - 검색어 바로 위 **오른쪽 끝**에 **원형 라인 버튼**(구글 · 지도 · 증권 · 쇼핑 · 여울 · 솔이 · 감지된 앱)을 세로로 쌓습니다(v1.2.2).
+ *  - 검색어 바로 위 **오른쪽 끝**에 **원형 버튼**(구글 · 지도 · 증권 · 쇼핑 · 법령 · 여울 · 솔이 · 감지된 앱)을 세로로 쌓습니다(v1.2.2).
  *    결과 목록 위에 떠 있어 목록 높이를 줄이지 않고, 엄지로 누르기 쉬운 자리입니다.
- *    버튼은 배경 없이 외곽선과 아이콘(또는 글자)만 포인트 색으로 그리고, 검색어가 비어 있어도 모양·색이 그대로입니다.
- *    v1.2.3: 10개까지는 `···` 없이 전부 보이고, 그보다 많으면 위 10개 아래 `···` 버튼이 붙어 나머지를 펼치고 접습니다.
- *    레일은 34dp 버튼 · 6dp 간격으로 조밀하게 쌓고, 화면이 작으면 레일 안에서 위아래로 스크롤됩니다.
+ *    v1.2.8: 버튼 안쪽에는 가능하면 **폰에 설치된 그 앱의 실제 아이콘**을 쓰고, 없으면 원형 라인 심볼로 그립니다.
+ *    여울은 `ㅍ` 연분홍, 솔이는 `ㄹ` 하늘색 캐릭터입니다.
+ *    v1.2.8: `···` 더보기를 없애고, 켜 둔 버튼과 빈 공간을 **항상 전부** 그립니다.
+ *    자리(세로 높이)가 모자라면 [RailFit] 이 버튼·간격·아이콘·글자를 같은 비율로 줄여 다 들어가게 합니다(최대 36dp · 간격 7dp).
  *  - 검색어가 비어 있을 때는 결과를 그리지 않습니다(색인 현황·최근 검색 없음).
  *  - v1.2.5: 앱이 다시 앞으로 나올 때마다 검색어가 비고(keyboard 포함) 빈 검색창으로 시작합니다.
  *    결과 카드는 오른쪽으로 [SearchButtons.RESULT_END_INSET_DP]만큼 비워, 연락처의 전화·문자·카톡 버튼이
@@ -114,8 +114,6 @@ fun SearchRoute(
 
     // v1.2.1: 설정에서 켜 둔 검색 버튼만 그립니다. 설정 화면에서 돌아오면 다시 읽습니다.
     var settings by remember { mutableStateOf(AppSettings()) }
-    // v1.2.2: 활성 버튼이 접힘 기준을 넘을 때 `···`로 나머지를 펼쳤는지(v1.2.3: 10개 초과).
-    var buttonsExpanded by rememberSaveable { mutableStateOf(false) }
 
     fun refreshIndexInfo() {
         scope.launch {
@@ -244,45 +242,56 @@ fun SearchRoute(
             }
             when (id) {
                 // 구글은 앱 포인트 색(#D84315), 네이버 계열은 네이버 초록(#03C75A) — 배경 없이 선과 아이콘에만 색을 넣습니다.
+                // v1.2.8: 폰에 크롬이 있으면 크롬 아이콘을 그대로, 없으면 구글 G 심볼을 그립니다.
                 SearchButtons.GOOGLE -> SearchButtonSpec(
-                    id, "구글 검색", AccentColor, R.drawable.ic_google
+                    id, "구글 검색", AccentColor, R.drawable.ic_google,
+                    appPackages = SearchButtons.iconPackages(id)
                 ) { Openers.googleSearch(context, query) }
                 SearchButtons.MAP -> SearchButtonSpec(
-                    id, "네이버 지도 검색", NaverGreen, R.drawable.ic_naver_map
+                    id, "네이버 지도 검색", NaverGreen, R.drawable.ic_naver_map,
+                    appPackages = SearchButtons.iconPackages(id)
                 ) { Openers.naverMap(context, query) }
+                // 네이버 증권·쇼핑은 네이버 앱 안에서 열기 때문에, 전용 앱이 설치돼 있을 때만 그 아이콘을 씁니다.
                 SearchButtons.STOCK -> SearchButtonSpec(
-                    id, "네이버 증권 검색", NaverGreen, R.drawable.ic_naver_stock
+                    id, "네이버 증권 검색", NaverGreen, R.drawable.ic_naver_stock,
+                    appPackages = SearchButtons.iconPackages(id)
                 ) { Openers.naverStock(context, query) }
                 SearchButtons.SHOP -> SearchButtonSpec(
-                    id, "네이버 쇼핑 검색", NaverGreen, R.drawable.ic_naver_shop
+                    id, "네이버 쇼핑 검색", NaverGreen, R.drawable.ic_naver_shop,
+                    appPackages = SearchButtons.iconPackages(id)
                 ) { Openers.naverShop(context, query) }
-                // v1.2.4: 국가법령정보(law.go.kr) — 인디고 #5C6BC0 에 '법' 글자.
+                // v1.2.8: 국가법령정보 — 공식 앱이 있으면 그 아이콘, 없으면 인디고 저울 엠블럼.
                 SearchButtons.LAW -> SearchButtonSpec(
-                    id, "국가법령정보 검색", LawIndigo, letter = "법"
+                    id, "국가법령정보 검색", LawIndigo, R.drawable.ic_law,
+                    appPackages = SearchButtons.iconPackages(id)
                 ) { Openers.lawGoKr(context, query) }
-                // v1.2.3: 여울(메인 Pickle) · 솔이(보안폴더) — 아이콘 대신 글자로 구분합니다.
+                // v1.2.8: 여울은 `ㅍ` 연분홍, 솔이는 `ㄹ` 하늘색 — 지정된 캐릭터로 그립니다.
                 SearchButtons.PICKLE -> SearchButtonSpec(
-                    id, "여울(Pickle) 열기", YeoulCyan, letter = "여"
+                    id, "여울(Pickle) 열기", YeoulPink, character = "ㅍ"
                 ) { Openers.yeoul(context, query) }
                 SearchButtons.SECURE_FOLDER -> SearchButtonSpec(
-                    id, "솔이(보안폴더) 열기", SoliPurple, letter = "솔"
+                    id, "솔이(보안폴더) 열기", SoliSky, character = "ㄹ"
                 ) { Openers.soli(context, query) }
                 else -> {
                     val packageName = SearchButtons.packageOf(id) ?: return@mapNotNull null
                     val app = settings.searchApps.firstOrNull { it.packageName == packageName }
                         ?: return@mapNotNull null
+                    // v1.2.8: 설치 앱 버튼도 그 앱의 실제 아이콘을 그대로 쓰고, 읽지 못하면 첫 글자로 돌아갑니다.
+                    //  유튜브만 아이콘을 못 읽을 때를 위해 재생 심볼(#FF0000)을 준비해 둡니다.
+                    val youtube = packageName == SearchButtons.YOUTUBE_PACKAGE
                     SearchButtonSpec(
                         id,
                         app.label + " 검색",
-                        AppLinkBlue,
-                        letter = SearchableAppScanner.initial(app.label)
+                        if (youtube) Color(0xFFFF0000) else AppLinkBlue,
+                        if (youtube) R.drawable.ic_youtube else null,
+                        letter = SearchableAppScanner.initial(app.label),
+                        appPackages = SearchButtons.iconPackages(id)
                     ) { Openers.openSearchApp(context, app, query) }
                 }
             }
         }
     }
     val railSpecs = buildRailSpecs()
-    val railInsetDp = buttonRailHeightDp(railSpecs, buttonsExpanded)
 
     Column(
         modifier = Modifier
@@ -290,7 +299,16 @@ fun SearchRoute(
             .background(BgColor)
             .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime))
     ) {
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        // v1.2.8: 결과 목록과 세로 버튼 줄이 함께 쓰는 영역의 높이를 실제로 재서(BoxWithConstraints),
+        // 그 안에 버튼 N개가 모두 들어가도록 크기를 정합니다.
+        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            // 줄 아래에 두는 여백(8dp)을 빼고 남은 높이가 버튼에 쓸 수 있는 자리입니다.
+            val railSpaceDp = (maxHeight - RAIL_BOTTOM_PAD_DP.dp).value
+            val railFit = RailFit.fit(
+                count = railSpecs.size,
+                maxHeightDp = railSpaceDp,
+                spacerCount = railSpecs.count { it.spacer }
+            )
             val current = outcome
             when {
                 query.isBlank() -> Unit
@@ -308,9 +326,10 @@ fun SearchRoute(
                     modifier = Modifier.fillMaxSize(),
                     outcome = current,
                     // v1.2.2: 세로 버튼 줄에 마지막 결과 카드가 가리지 않도록 그 높이만큼 아래 여백을 둡니다.
-                    bottomInset = railInsetDp,
+                    // v1.2.8: 버튼이 작아지면 여백도 같이 줄어듭니다(항상 전부 보이므로 높이 제한은 없앴습니다).
+                    bottomInset = if (railSpecs.isEmpty()) 0 else railFit.bottomInsetDp,
                     // v1.2.5: 연락처 전화·문자·카톡 버튼이 세로 버튼 줄과 겹치지 않게 오른쪽을 비웁니다.
-                    endInsetDp = if (railSpecs.isEmpty()) 12 else SearchButtons.RESULT_END_INSET_DP,
+                    endInsetDp = if (railSpecs.isEmpty()) 12 else railFit.endInsetDp,
                     onOpen = { openHit(it) },
                     onCall = { callHit(it) },
                     onSms = { smsHit(it) },
@@ -323,11 +342,10 @@ fun SearchRoute(
             if (railSpecs.isNotEmpty()) {
                 SearchButtonRail(
                     specs = railSpecs,
-                    expanded = buttonsExpanded,
-                    onToggle = { buttonsExpanded = !buttonsExpanded },
+                    fit = railFit,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(bottom = 8.dp)
+                        .padding(bottom = RAIL_BOTTOM_PAD_DP.dp, end = SearchButtons.RAIL_END_DP.dp)
                 )
             }
         }
@@ -376,97 +394,71 @@ fun SearchRoute(
 }
 
 /**
- * 검색창 바로 위 오른쪽 끝의 **세로 버튼 줄** (v1.2.2, v1.2.3에서 10개까지 확장).
+ * 검색창 바로 위 오른쪽 끝의 **세로 버튼 줄** (v1.2.2 → v1.2.8).
  *
- * 설정에서 켠 버튼만 `구글 → 지도 → 증권 → 쇼핑 → 여울 → 솔이 → 감지된 앱` 순서로 위에서 아래로 쌓입니다.
- * 모든 버튼이 **배경 없이 1.5dp 원형 외곽선 + 같은 색 아이콘(또는 글자)** 이라, 검색어가 비어 있어도
- * 색·모양·클릭 여부가 바뀌지 않습니다(빈 검색어로 누르면 Openers 가 “검색어가 없습니다” 안내만 띄웁니다).
- * 10개 이하면 전부 보이고, 10개를 넘으면 위 [SearchButtons.COLLAPSED_VISIBLE]개 아래에 `···` 버튼이 붙습니다.
- * 버튼을 34dp · 간격 6dp 로 조밀하게 쌓고, 화면이 작아 다 들어가지 않으면 레일 안에서 위아래로 스크롤됩니다.
+ * 설정에서 켠 버튼만 `구글 → 지도 → 증권 → 쇼핑 → 법령 → 여울 → 솔이 → 감지된 앱` 순서로 위에서 아래로 쌓입니다.
+ * v1.2.8: `···` 더보기를 없앴습니다. 켜 둔 버튼과 빈 공간은 **항상 전부** 그려지고,
+ * 세로 자리가 모자라면 [RailFit] 이 정한 만큼 버튼·간격·아이콘·글자를 같은 비율로 줄입니다.
+ * 버튼 안쪽은 폰에 그 앱이 있으면 **실제 앱 아이콘**, 없으면 원형 라인 심볼(또는 여울 `ㅍ` · 솔이 `ㄹ` 캐릭터)입니다.
  */
 @Composable
-private fun SearchButtonRail(
+internal fun SearchButtonRail(
     specs: List<SearchButtonSpec>,
-    expanded: Boolean,
-    onToggle: () -> Unit,
+    fit: RailFit.Fit,
     modifier: Modifier = Modifier
 ) {
     if (specs.isEmpty()) return
 
-    val shown = SearchButtons.visibleCount(specs.size, expanded)
-    val scroll = rememberScrollState()
-    // 화면에 다 들어가지 않을 때는 검색창에 가까운(아래) 버튼이 먼저 보이도록 맨 아래로 내려 둡니다.
-    LaunchedEffect(specs.size, expanded) {
-        if (scroll.maxValue > 0) scroll.scrollTo(scroll.maxValue)
-    }
     Column(
-        modifier = modifier
-            .padding(end = RAIL_END_DP.dp)
-            .verticalScroll(scroll),
+        modifier = modifier,
         horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(RAIL_GAP_DP.dp)
+        verticalArrangement = Arrangement.spacedBy(fit.gapDp.dp)
     ) {
-        specs.take(shown).forEach { spec ->
+        specs.forEach { spec ->
             if (spec.spacer) {
-                // v1.2.4: 설정에서 넣은 빈 공간 — 버튼 그룹 사이를 띄웁니다.
-                Spacer(Modifier.height(SPACER_HEIGHT_DP.dp))
+                // v1.2.4: 설정에서 넣은 빈 공간 — 버튼 그룹 사이를 띄웁니다(v1.2.8: 버튼 크기에 맞춰 함께 줄어듭니다).
+                Spacer(Modifier.height(fit.spacerDp.dp))
             } else {
-                CircleLineButton(
-                    label = spec.label,
-                    color = spec.color,
-                    iconRes = spec.iconRes,
-                    letter = spec.letter,
-                    onClick = spec.onClick
-                )
+                RailspecButton(spec = spec, fit = fit)
             }
-        }
-        if (SearchButtons.showsMore(specs.size)) {
-            val hidden = SearchButtons.hiddenCount(specs.size, expanded)
-            CircleLineButton(
-                label = if (expanded) "버튼 접기" else "$hidden 개 더 보기",
-                color = TextSub,
-                dots = true,
-                onClick = onToggle
-            )
         }
     }
 }
 
+/** 버튼 하나를 그립니다. 설치된 앱 아이콘은 패키지별로 기억(remember)해 다시 그릴 때 재사용합니다. */
+@Composable
+private fun RailspecButton(spec: SearchButtonSpec, fit: RailFit.Fit) {
+    val appIcon = rememberAppIcon(spec.appPackages)
+    RailButton(
+        label = spec.label,
+        color = spec.color,
+        sizeDp = fit.buttonDp,
+        onClick = spec.onClick,
+        iconRes = spec.iconRes,
+        letter = spec.letter,
+        character = spec.character,
+        appIcon = appIcon
+    )
+}
+
 /** 세로 버튼 하나의 아이콘·글자·색·동작. 새 버튼을 붙일 때는 [SearchButtons.ALL]에 id를 넣고 여기에 한 줄을 더합니다. */
-private class SearchButtonSpec(
+internal class SearchButtonSpec(
     val id: String,
     val label: String,
     val color: Color,
     val iconRes: Int? = null,
     val letter: String? = null,
+    /** v1.2.8: 여울 `ㅍ` · 솔이 `ㄹ` 처럼 자음 캐릭터로 그리는 글자. */
+    val character: String? = null,
+    /** v1.2.8: 버튼 안쪽에 쓸 실제 앱 아이콘의 패키지 후보(앞에서부터 시도). */
+    val appPackages: List<String> = emptyList(),
     /** v1.2.4: 버튼 대신 빈 공간을 그리는 자리. */
     val spacer: Boolean = false,
     val onClick: () -> Unit = {}
 )
 
-/** 버튼 지름 · 간격 · 오른쪽 여백(v1.2.3: 10개까지 들어가게 34dp · 6dp). 화면 폭 계산은 [SearchButtons]와 같은 값을 씁니다. */
-private const val BUTTON_SIZE_DP = SearchButtons.RAIL_BUTTON_SIZE_DP
-private const val RAIL_GAP_DP = 6
-private const val RAIL_END_DP = SearchButtons.RAIL_END_DP
-
-/** v1.2.4: 설정에서 넣은 빈 공간 하나의 높이. */
-private const val SPACER_HEIGHT_DP = 22
-
-/**
- * 레일이 차지하는 세로 높이(dp). 결과 목록 아래 여백을 이 값만큼 둡니다.
- * v1.2.3: 버튼이 10개까지 늘어도 목록을 밀어내지 않도록 여백은 [RAIL_MAX_INSET_DP]까지만 둡니다.
- */
-private const val RAIL_MAX_INSET_DP = 120
-
-private fun buttonRailHeightDp(specs: List<SearchButtonSpec>, expanded: Boolean): Int {
-    val shown = specs.take(SearchButtons.visibleCount(specs.size, expanded))
-    if (shown.isEmpty()) return 0
-    var total = 0
-    shown.forEach { spec -> total += if (spec.spacer) SPACER_HEIGHT_DP else BUTTON_SIZE_DP }
-    total += (shown.size - 1) * RAIL_GAP_DP
-    if (SearchButtons.showsMore(specs.size)) total += RAIL_GAP_DP + BUTTON_SIZE_DP
-    return total.coerceAtMost(RAIL_MAX_INSET_DP)
-}
+/** 검색창과 버튼 줄 사이에 두는 아래 여백(dp). 이만큼을 뺀 높이가 버튼에 쓸 수 있는 자리입니다. */
+private const val RAIL_BOTTOM_PAD_DP = 8
 
 @Composable
 internal fun ResultList(

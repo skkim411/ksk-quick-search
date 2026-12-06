@@ -12,11 +12,12 @@ package com.ksk.quicksearch.core
  *    기본 순서대로 뒤에 붙습니다. 설정에서 끈 버튼은 순서에 남아 있어도 그리지 않습니다.
  *  - 빈 공간은 id가 `spacer:<고유값>` 인 항목입니다([SPACER_PREFIX] · [newSpacerId] · [isSpacer]).
  *    켜고 끄는 개념이 없어 순서 목록에 있으면 항상 그려집니다.
- *  - 10개 이하면 전부 보이고, 11개 이상이면 접힌 상태에서 위 10개만 보이며 그 아래에 `···` 버튼이 붙습니다.
- *    빈 공간도 한 칸으로 세어 이 계산에 함께 들어갑니다(레일 높이를 넘지 않도록).
- *  - `···`를 누르면 [expanded]가 켜져 나머지가 펼쳐지고, 다시 누르면 접힙니다.
+ *  - v1.2.8: `···` 더보기 버튼을 없앴습니다. 켜 둔 버튼과 빈 공간은 **항상 전부** 레일에 그려지고,
+ *    자리(세로 높이)가 모자라면 버튼 크기를 줄여 다 들어가게 합니다([RailFit]).
  *  - v1.2.3부터는 설정에서 켠 '검색 가능 앱'이 고정 버튼 뒤에 붙습니다([rail]).
  *    그 버튼의 id는 `app:<패키지명>` 모양입니다([appId] · [packageOf]).
+ *  - v1.2.8: 버튼 안쪽에는 가능하면 **폰에 설치된 그 앱의 실제 아이콘**을 씁니다([iconPackages]).
+ *    미설치이거나 단위 테스트처럼 아이콘을 읽을 수 없는 환경에서는 기존 원형 라인 심볼로 돌아갑니다.
  *
  * 새 외부 검색 버튼을 붙일 때는 [ALL]에 id를 하나 더 넣고, 화면 쪽 `railSpecs`에
  * 아이콘·색만 적으면 이 확장 규칙에 그대로 얹힙니다. (켜고 끄는 토글은 Prefs에 키를 하나 더 둡니다.)
@@ -33,6 +34,16 @@ object SearchButtons {
     const val PICKLE = "pickle"
     const val SECURE_FOLDER = "securefolder"
 
+    /** v1.2.8: 버튼 아이콘을 가져올 앱 패키지 — 구글(크롬) · 네이버 지도 · 국가법령정보 · 유튜브. */
+    const val CHROME_PACKAGE = "com.android.chrome"
+    const val NAVER_MAP_PACKAGE = "com.nhn.android.nmap"
+    const val LAW_PACKAGE = "com.insideinfo.KoreaLawHybrid"
+    const val YOUTUBE_PACKAGE = "com.google.android.youtube"
+
+    /** 네이버 증권·쇼핑 전용 앱이 따로 설치돼 있으면 그 아이콘을 씁니다(없으면 기존 심볼). */
+    const val NAVER_STOCK_PACKAGE = "com.nhn.android.stock"
+    const val NAVER_SHOP_PACKAGE = "com.nhn.android.shopping"
+
     /** 감지된 앱 버튼 id의 앞머리. 뒤에 패키지명이 붙습니다. */
     const val APP_PREFIX = "app:"
 
@@ -42,29 +53,20 @@ object SearchButtons {
     /** 버튼이 놓이는 순서(위 → 아래). 추가 버튼은 여기 뒤에 붙입니다. */
     val ALL: List<String> = listOf(GOOGLE, MAP, STOCK, SHOP, LAW, PICKLE, SECURE_FOLDER)
 
-    /**
-     * 접힌 상태에서 보이는 버튼 수(v1.2.3: 4 → 10).
-     * 10개까지는 `···` 없이 우측 레일에 전부 바로 보입니다.
-     */
-    const val COLLAPSED_VISIBLE = 10
-
-    /** 레일 버튼 하나의 지름(dp). v1.2.3부터 10개까지 쌓을 수 있게 34dp. */
-    const val RAIL_BUTTON_SIZE_DP = 34
-
     /** 레일의 오른쪽 여백(dp). */
-    const val RAIL_END_DP = 8
+    const val RAIL_END_DP = RailFit.END_DP.toInt()
 
     /** v1.2.5: 결과 카드와 레일 사이에 두는 여유(dp). */
-    const val RAIL_CLEARANCE_DP = 10
+    const val RAIL_CLEARANCE_DP = RailFit.CLEARANCE_DP.toInt()
 
     /**
      * v1.2.5: 레일이 떠 있는 검색 화면에서 결과 카드가 비워 둘 오른쪽 폭(dp).
-     * = 버튼 34dp + 오른쪽 여백 8dp + 여유 10dp = 52dp.
+     * v1.2.8: 버튼 최대 지름(36dp) + 오른쪽 여백 8dp + 여유 10dp = 54dp.
      *
      * 이만큼 비워 두어야 연락처 결과의 전화·문자·카톡 버튼이 세로 아이콘 밑에 깔리지 않고
-     * 왼쪽으로 당겨져 눌리기 편합니다.
+     * 왼쪽으로 당겨져 눌리기 편합니다. 버튼이 작아지면 실제 값은 [RailFit.Fit.endInsetDp]를 씁니다.
      */
-    const val RESULT_END_INSET_DP = RAIL_BUTTON_SIZE_DP + RAIL_END_DP + RAIL_CLEARANCE_DP
+    const val RESULT_END_INSET_DP = RailFit.MAX_BUTTON_DP.toInt() + RAIL_END_DP + RAIL_CLEARANCE_DP
 
     /** 설정에서 켜 둔 고정 버튼 id를 [ALL] 순서대로 돌려줍니다. */
     fun active(
@@ -189,17 +191,22 @@ object SearchButtons {
     fun remove(ids: List<String>, id: String): List<String> =
         if (ids.any { it == id }) ids.filterNot { it == id } else ids
 
-    /** `···` 버튼이 필요한가(= 활성 버튼이 [COLLAPSED_VISIBLE]개를 넘는가). */
-    fun showsMore(total: Int): Boolean = total > COLLAPSED_VISIBLE
-
-    /** 지금 보여 줄 버튼 수. 10개 이하이거나 펼친 상태면 전부입니다. */
-    fun visibleCount(total: Int, expanded: Boolean): Int {
-        val count = total.coerceAtLeast(0)
-        if (!showsMore(count)) return count
-        return if (expanded) count else COLLAPSED_VISIBLE
+    /**
+     * v1.2.8: 버튼 안쪽에 쓸 **실제 앱 아이콘**의 패키지 후보(앞에서부터 시도).
+     *
+     *  - 구글(크롬) · 네이버 지도 · 국가법령정보 · 유튜브는 각 앱의 아이콘을 그대로 씁니다.
+     *  - 네이버 증권·쇼핑은 네이버 앱(`com.nhn.android.search`) 안에서 여는 기능이라,
+     *    증권·쇼핑 **전용 앱이 설치돼 있을 때만** 그 아이콘을 쓰고(없으면 기존 차트·장바구니 심볼 유지)합니다.
+     *  - 그 밖의 감지된 앱 버튼은 그 앱 자신의 패키지입니다.
+     *  - 여울·솔이는 캐릭터를 직접 그리므로 빈 목록입니다.
+     */
+    fun iconPackages(id: String): List<String> = when (id.trim()) {
+        GOOGLE -> listOf(CHROME_PACKAGE)
+        MAP -> listOf(NAVER_MAP_PACKAGE)
+        STOCK -> listOf(NAVER_STOCK_PACKAGE)
+        SHOP -> listOf(NAVER_SHOP_PACKAGE)
+        LAW -> listOf(LAW_PACKAGE)
+        PICKLE, SECURE_FOLDER -> emptyList()
+        else -> packageOf(id)?.let { listOf(it) } ?: emptyList()
     }
-
-    /** `···` 뒤에 숨어 있는 버튼 수(접힌 상태에서만 0보다 큽니다). */
-    fun hiddenCount(total: Int, expanded: Boolean): Int =
-        total.coerceAtLeast(0) - visibleCount(total, expanded)
 }

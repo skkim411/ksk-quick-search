@@ -81,69 +81,27 @@ class SearchButtonsTest {
     }
 
     @Test
-    fun `모두 끄면 아무것도 그리지 않고 더보기 버튼도 없다`() {
+    fun `모두 끄면 아무것도 그리지 않고 버튼도 없다`() {
         val buttons = SearchButtons.active(false, false, false, false, false, false)
         assertTrue(buttons.isEmpty())
-        assertFalse(SearchButtons.showsMore(buttons.size))
-        assertEquals(0, SearchButtons.visibleCount(0, expanded = false))
-        assertEquals(0, SearchButtons.hiddenCount(0, expanded = false))
+        assertEquals(0, SearchButtons.rail(emptyList(), emptyList()).size)
     }
 
     @Test
-    fun `10개까지는 펼침 상태와 상관없이 전부 보이고 더보기가 없다`() {
-        for (total in 0..SearchButtons.COLLAPSED_VISIBLE) {
-            assertFalse("total=$total", SearchButtons.showsMore(total))
-            assertEquals("total=$total", total, SearchButtons.visibleCount(total, expanded = false))
-            assertEquals("total=$total", total, SearchButtons.visibleCount(total, expanded = true))
-            assertEquals("total=$total", 0, SearchButtons.hiddenCount(total, expanded = false))
-        }
-        // v1.2.3 기준값 자체를 고정합니다.
-        assertEquals(10, SearchButtons.COLLAPSED_VISIBLE)
-    }
-
-    @Test
-    fun `11개부터는 접힌 상태에서 10개만 보이고 나머지는 더보기 뒤에 숨는다`() {
-        assertTrue(SearchButtons.showsMore(11))
-        assertEquals(10, SearchButtons.visibleCount(11, expanded = false))
-        assertEquals(1, SearchButtons.hiddenCount(11, expanded = false))
-
-        assertTrue(SearchButtons.showsMore(15))
-        assertEquals(10, SearchButtons.visibleCount(15, expanded = false))
-        assertEquals(5, SearchButtons.hiddenCount(15, expanded = false))
-    }
-
-    @Test
-    fun `더보기를 누르면 전부 펼쳐지고 다시 누르면 10개로 접힌다`() {
-        val total = 13
-        assertEquals(total, SearchButtons.visibleCount(total, expanded = true))
-        assertEquals(0, SearchButtons.hiddenCount(total, expanded = true))
-        // 같은 상태를 두 번 접었다 펴도 값이 흔들리지 않는다.
-        assertEquals(10, SearchButtons.visibleCount(total, expanded = false))
-        assertEquals(3, SearchButtons.hiddenCount(total, expanded = false))
-        assertEquals(total, SearchButtons.visibleCount(total, expanded = true))
-    }
-
-    @Test
-    fun `목록 앞 10개는 접힌 상태에서도 그대로 남는다`() {
-        // 화면 코드는 specs.take(visibleCount) 로 그리므로, 앞 10개가 잘리지 않는지 확인합니다.
-        val active = SearchButtons.active(true, true, true, true, true, true) +
-            listOf(
-                SearchButtons.appId("a"), SearchButtons.appId("b"), SearchButtons.appId("c"),
-                SearchButtons.appId("d"), SearchButtons.appId("e"), SearchButtons.appId("f")
-            )
-        val collapsed = active.take(SearchButtons.visibleCount(active.size, expanded = false))
-        assertEquals(10, collapsed.size)
-        assertEquals(active.subList(0, 10), collapsed)
-        // 11번째부터는 펼쳐야 보입니다.
-        assertEquals(SearchButtons.appId("e"), active[10])
+    fun `v128부터는 켜 둔 버튼을 개수 제한 없이 모두 그린다`() {
+        // v1.2.8: `···` 더보기와 10개 제한이 없어졌습니다. 목록을 자르지 않고 그대로 그립니다.
+        val fixed = SearchButtons.active(true, true, true, true, true, true)
+        val packages = (1..12).map { "pkg$it" }
+        val rail = SearchButtons.rail(fixed, packages)
+        assertEquals(6 + 12, rail.size)
+        assertEquals(SearchButtons.appId("pkg1"), rail[6])
+        assertEquals(rail, SearchButtons.order(rail, emptyList()))
     }
 
     @Test
     fun `음수나 0 같은 비정상 값에도 터지지 않는다`() {
-        assertEquals(0, SearchButtons.visibleCount(-3, expanded = false))
-        assertEquals(0, SearchButtons.hiddenCount(-3, expanded = false))
-        assertFalse(SearchButtons.showsMore(-1))
         assertEquals(0, SearchButtons.rail(emptyList(), emptyList()).size)
+        assertEquals(emptyList<String>(), SearchButtons.order(emptyList(), listOf("spacer:1")))
     }
 
     // ---------------------------------------------------------------- v1.2.4 순서 · 빈 공간 · 국가법령정보
@@ -250,33 +208,18 @@ class SearchButtonsTest {
     }
 
     @Test
-    fun `빈 공간도 한 칸으로 세어 10개를 넘으면 접힌다`() {
-        val buttons = (1..9).map { SearchButtons.appId("app$it") }
-        val ten = buttons + SearchButtons.newSpacerId(buttons, 11L)
-        assertEquals(10, ten.size)
-        assertFalse(SearchButtons.showsMore(ten.size))
-        assertEquals(10, SearchButtons.visibleCount(ten.size, expanded = false))
-
-        val eleven = ten + SearchButtons.newSpacerId(ten, 12L)
-        assertTrue(SearchButtons.showsMore(eleven.size))
-        assertEquals(10, SearchButtons.visibleCount(eleven.size, expanded = false))
-        assertEquals(1, SearchButtons.hiddenCount(eleven.size, expanded = false))
-        // 펼치면 빈 공간까지 전부 보입니다.
-        assertEquals(11, SearchButtons.visibleCount(eleven.size, expanded = true))
-        assertEquals(0, SearchButtons.hiddenCount(eleven.size, expanded = true))
-    }
-
-    @Test
-    fun `결과 카드는 세로 버튼 줄 폭 52dp 만큼 오른쪽을 비운다`() {
+    fun `결과 카드는 세로 버튼 줄 폭(최대 54dp) 만큼 오른쪽을 비운다`() {
         // v1.2.5: 연락처의 전화·문자·카톡 버튼이 우측 세로 아이콘 밑에 깔리지 않게 하는 여백.
-        // 버튼 34dp + 오른쪽 여백 8dp + 여유 10dp = 52dp 입니다.
-        assertEquals(34, SearchButtons.RAIL_BUTTON_SIZE_DP)
+        // v1.2.8: 버튼 최대 36dp + 오른쪽 여백 8dp + 여유 10dp = 54dp 입니다.
+        assertEquals(36, RailFit.MAX_BUTTON_DP.toInt())
+        assertEquals(7, RailFit.DEFAULT_GAP_DP.toInt())
         assertEquals(8, SearchButtons.RAIL_END_DP)
         assertEquals(10, SearchButtons.RAIL_CLEARANCE_DP)
-        assertEquals(52, SearchButtons.RESULT_END_INSET_DP)
+        assertEquals(54, SearchButtons.RESULT_END_INSET_DP)
+        assertEquals(54, RailFit.fit(3, 500f).endInsetDp)
         assertEquals(
-            SearchButtons.RAIL_BUTTON_SIZE_DP + SearchButtons.RAIL_END_DP + SearchButtons.RAIL_CLEARANCE_DP,
-            SearchButtons.RESULT_END_INSET_DP
+            SearchButtons.RAIL_END_DP + SearchButtons.RAIL_CLEARANCE_DP,
+            SearchButtons.RESULT_END_INSET_DP - RailFit.MAX_BUTTON_DP.toInt()
         )
     }
 }
