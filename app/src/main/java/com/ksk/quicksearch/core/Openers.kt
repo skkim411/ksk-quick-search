@@ -96,8 +96,8 @@ object Openers {
      * 검색어가 비어 있으면 앱만 엽니다.
      */
     fun yeoul(context: Context, query: String = ""): Boolean {
-        val apps = AppIndexer.installedApps(context)
-        val packageName = PickleApps.findPackage(apps, selfPackage = context.packageName)
+        // v1.2.9: 아이콘도 같은 패키지에서 가져옵니다(AppIndexer.pickleIconPackage).
+        val packageName = AppIndexer.pickleIconPackage(context)
         if (packageName.isNullOrBlank()) {
             toast(context, "Pickle 앱을 찾지 못했습니다")
             return false

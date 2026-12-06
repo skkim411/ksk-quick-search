@@ -51,6 +51,7 @@ import com.ksk.quicksearch.core.SearchableAppScanner
 import com.ksk.quicksearch.data.Hit
 import com.ksk.quicksearch.data.HitSort
 import com.ksk.quicksearch.data.SearchDatabase
+import com.ksk.quicksearch.index.AppIndexer
 import com.ksk.quicksearch.search.SearchEngine
 import com.ksk.quicksearch.search.SearchOutcome
 import com.ksk.quicksearch.sync.SyncEngine
@@ -81,6 +82,8 @@ import kotlinx.coroutines.withContext
  *    여울은 `ㅍ` 연분홍, 솔이는 `ㄹ` 하늘색 캐릭터입니다.
  *    v1.2.8: `···` 더보기를 없애고, 켜 둔 버튼과 빈 공간을 **항상 전부** 그립니다.
  *    자리(세로 높이)가 모자라면 [RailFit] 이 버튼·간격·아이콘·글자를 같은 비율로 줄여 다 들어가게 합니다(최대 36dp · 간격 7dp).
+ *    v1.2.9: 여울·솔이는 **피클 앱 원본 아이콘**을 원형으로 잘라 연분홍·하늘색만 입혀 그리고(ColorFilter Modulate),
+ *    피클 앱이 없는 환경에서만 `ㅍ`·`ㄹ` 캐릭터로 돌아갑니다.
  *  - 검색어가 비어 있을 때는 결과를 그리지 않습니다(색인 현황·최근 검색 없음).
  *  - v1.2.5: 앱이 다시 앞으로 나올 때마다 검색어가 비고(keyboard 포함) 빈 검색창으로 시작합니다.
  *    결과 카드는 오른쪽으로 [SearchButtons.RESULT_END_INSET_DP]만큼 비워, 연락처의 전화·문자·카톡 버튼이
@@ -111,6 +114,14 @@ fun SearchRoute(
     var totalIndexed by remember { mutableIntStateOf(0) }
     var readyTick by remember { mutableIntStateOf(0) }
     var sheetKind by remember { mutableStateOf<String?>(null) }
+
+    // v1.2.9: 여울·솔이는 피클 앱 **원본 아이콘**을 색만 바꿔 그립니다. 아이콘을 가져올 패키지는
+    //  여울 버튼이 여는 앱과 같은 패키지이고, 설치 앱 조회가 무거우므로 배경에서 한 번만 찾습니다.
+    //  피클 앱이 없는 환경(단위 테스트·미설치)에서는 null 로 남아 `ㅍ`·`ㄹ` 캐릭터로 그려집니다.
+    var picklePackage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        picklePackage = withContext(Dispatchers.IO) { AppIndexer.pickleIconPackage(context) }
+    }
 
     // v1.2.1: 설정에서 켜 둔 검색 버튼만 그립니다. 설정 화면에서 돌아오면 다시 읽습니다.
     var settings by remember { mutableStateOf(AppSettings()) }
@@ -266,11 +277,18 @@ fun SearchRoute(
                     appPackages = SearchButtons.iconPackages(id)
                 ) { Openers.lawGoKr(context, query) }
                 // v1.2.8: 여울은 `ㅍ` 연분홍, 솔이는 `ㄹ` 하늘색 — 지정된 캐릭터로 그립니다.
+                // v1.2.9: 피클 앱 원본 아이콘을 불러와 색만 입혀 그리고, 미설치일 때만 `ㅍ`·`ㄹ` 로 돌아갑니다.
                 SearchButtons.PICKLE -> SearchButtonSpec(
-                    id, "여울(Pickle) 열기", YeoulPink, character = "ㅍ"
+                    id, "여울(Pickle) 열기", YeoulPink,
+                    character = "ㅍ",
+                    appPackages = listOfNotNull(picklePackage),
+                    appIconTint = YeoulPink
                 ) { Openers.yeoul(context, query) }
                 SearchButtons.SECURE_FOLDER -> SearchButtonSpec(
-                    id, "솔이(보안폴더) 열기", SoliSky, character = "ㄹ"
+                    id, "솔이(보안폴더) 열기", SoliSky,
+                    character = "ㄹ",
+                    appPackages = listOfNotNull(picklePackage),
+                    appIconTint = SoliSky
                 ) { Openers.soli(context, query) }
                 else -> {
                     val packageName = SearchButtons.packageOf(id) ?: return@mapNotNull null
@@ -400,6 +418,7 @@ fun SearchRoute(
  * v1.2.8: `···` 더보기를 없앴습니다. 켜 둔 버튼과 빈 공간은 **항상 전부** 그려지고,
  * 세로 자리가 모자라면 [RailFit] 이 정한 만큼 버튼·간격·아이콘·글자를 같은 비율로 줄입니다.
  * 버튼 안쪽은 폰에 그 앱이 있으면 **실제 앱 아이콘**, 없으면 원형 라인 심볼(또는 여울 `ㅍ` · 솔이 `ㄹ` 캐릭터)입니다.
+ * v1.2.9: 여울·솔이는 피클 앱 원본 아이콘에 색만 입혀 그리고, 미설치일 때만 캐릭터가 나옵니다.
  */
 @Composable
 internal fun SearchButtonRail(
@@ -437,7 +456,8 @@ private fun RailspecButton(spec: SearchButtonSpec, fit: RailFit.Fit) {
         iconRes = spec.iconRes,
         letter = spec.letter,
         character = spec.character,
-        appIcon = appIcon
+        appIcon = appIcon,
+        appIconTint = if (appIcon != null) spec.appIconTint else null
     )
 }
 
@@ -452,6 +472,8 @@ internal class SearchButtonSpec(
     val character: String? = null,
     /** v1.2.8: 버튼 안쪽에 쓸 실제 앱 아이콘의 패키지 후보(앞에서부터 시도). */
     val appPackages: List<String> = emptyList(),
+    /** v1.2.9: 아이콘에 색만 입힐 때 쓸 색(여울 연분홍 · 솔이 하늘색). null이면 원본 색 그대로. */
+    val appIconTint: Color? = null,
     /** v1.2.4: 버튼 대신 빈 공간을 그리는 자리. */
     val spacer: Boolean = false,
     val onClick: () -> Unit = {}

@@ -5,12 +5,16 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import com.ksk.quicksearch.core.RailFit
@@ -18,6 +22,7 @@ import com.ksk.quicksearch.ui.theme.KskTheme
 import com.ksk.quicksearch.ui.theme.SoliSky
 import com.ksk.quicksearch.ui.theme.YeoulPink
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,6 +39,7 @@ import kotlin.math.abs
  *  - `···` 없이 켜 둔 버튼이 **모두** 그려지고, 그려진 전체 높이가 [RailFit] 이 계산한 값과 같은지
  *  - 개수가 많아 버튼이 작아져도 화면(박스) 안에 다 들어오는지
  *  - 여울(`ㅍ` 연분홍) · 솔이(`ㄹ` 하늘색) 캐릭터가 지정 색으로 그려지는지
+ *  - v1.2.9: 피클 앱 원본 아이콘을 색만 입혀 그릴 때(Modulate) 눈·명암이 남고 색만 바뀌는지
  * 를 픽셀과 PNG 로 확인합니다.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -153,7 +159,7 @@ class RailScreenshotTest {
     }
 
     @Test
-    fun `여울은 ㅍ 연분홍 솔이는 ㄹ 하늘색으로 그린다`() {
+    fun `여울은 ㅍ ᄋ연분홍·솔이는 ㄹ 하늘색으로 그린다`() {
         composeRule.setContent {
             KskTheme {
                 Box(
@@ -175,5 +181,80 @@ class RailScreenshotTest {
         val bitmap = capture("v128_characters")
         assertTrue("여울 연분홍(#FFB6C1)이 보이지 않습니다", hasNear(bitmap, 0xFFFFB6C1.toInt(), 24))
         assertTrue("솔이 하늘색(#4FC3F7)이 보이지 않습니다", hasNear(bitmap, 0xFF4FC3F7.toInt(), 24))
+    }
+
+    /**
+     * v1.2.9: 피클 앱 원본 아이콘을 흉내 낸 그림.
+     * 초록 바탕(브랜드 색) + 흰 그림 + 어두운 눈 — 색이 있는 아이콘도 지정 색 계열로 바뀌는지 보기 위해.
+     */
+    private fun fakePickleIcon(): ImageBitmap {
+        val bitmap = Bitmap.createBitmap(144, 144, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val background = android.graphics.Paint().apply {
+            color = 0xFF7CB342.toInt()
+            isAntiAlias = true
+        }
+        canvas.drawRect(0f, 0f, 144f, 144f, background)
+        val face = android.graphics.Paint().apply {
+            color = android.graphics.Color.WHITE
+            isAntiAlias = true
+        }
+        canvas.drawCircle(72f, 72f, 44f, face)
+        val eyes = android.graphics.Paint().apply {
+            color = 0xFF3C3C3C.toInt()
+            isAntiAlias = true
+        }
+        canvas.drawCircle(58f, 66f, 9f, eyes)
+        canvas.drawCircle(86f, 66f, 9f, eyes)
+        return bitmap.asImageBitmap()
+    }
+
+    /**
+     * v1.2.9: 피클 앱 원본 아이콘에 **색만** 입혀 그리는지 확인합니다.
+     * 밝기만 남기고 색을 곱해, 흰 그림은 연분홍·하늘색이 되고 색이 있는 바탕도 같은 계열로 바뀌며,
+     * 어두운 눈은 그대로 남습니다(단색으로 덮는 SrcIn 이었다면 눈 픽셀이 사라집니다).
+     */
+    @Test
+    fun `피클 원본 아이콘은 여울 연분홍·솔이 하늘색으로 색만 바꾸고 눈은 남긴다`() {
+        assertNotNull("여울 색 필터를 만들지 못했습니다", appIconColorFilter(YeoulPink))
+        assertNotNull("솔이 색 필터를 만들지 못했습니다", appIconColorFilter(SoliSky))
+        val pickleIcon = fakePickleIcon()
+        composeRule.setContent {
+            KskTheme {
+                Box(
+                    modifier = Modifier
+                        .size(160.dp, 200.dp)
+                        .background(Color.White)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RailButton(
+                            label = "여울 열기",
+                            color = YeoulPink,
+                            sizeDp = 48f,
+                            onClick = {},
+                            character = "ㅍ",
+                            appIcon = pickleIcon,
+                            appIconTint = YeoulPink
+                        )
+                        RailButton(
+                            label = "솔이 열기",
+                            color = SoliSky,
+                            sizeDp = 48f,
+                            onClick = {},
+                            character = "ㄹ",
+                            appIcon = pickleIcon,
+                            appIconTint = SoliSky
+                        )
+                    }
+                }
+            }
+        }
+        val bitmap = capture("v129_pickle_tinted")
+        assertTrue("여울 연분홍(#FFB6C1)으로 물든 픽셀이 없습니다", hasNear(bitmap, 0xFFFFB6C1.toInt(), 10))
+        assertTrue("솔이 하늘색(#4FC3F7)으로 물든 픽셀이 없습니다", hasNear(bitmap, 0xFF4FC3F7.toInt(), 10))
+        // 초록 바탕(#7CB342)도 밝기만 남아 연분홍 계열(0xFF9F7178)로 바뀌어야 합니다.
+        // (원본 색을 그대로 곱하는 Modulate 였다면 올리브색 0xFF7C7F31 이 나옵니다.)
+        assertTrue("초록 바탕이 연분홍 계열로 바뀌지 않았습니다", hasNear(bitmap, 0xFF9F7178.toInt(), 16))
+        assertTrue("원본 아이콘의 눈이 남지 않았습니다(단색으로 덮었습니다)", hasNear(bitmap, 0xFF3C2A2D.toInt(), 20))
     }
 }

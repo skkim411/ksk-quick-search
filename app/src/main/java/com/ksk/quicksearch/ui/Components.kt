@@ -32,6 +32,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -70,6 +72,7 @@ import com.ksk.quicksearch.ui.theme.TextSub
  * @param iconRes 안쪽에 그릴 벡터 아이콘(원형 라인 스타일).
  * @param letter 아이콘 대신 그릴 글자(감지된 앱의 첫 글자 등).
  * @param character 여울 `ㅍ` · 솔이 `ㄹ` 처럼 **자음 캐릭터**로 그릴 글자. 조금 크게, 둥근 테두리와 함께 그립니다.
+ * @param appIconTint v1.2.9: [appIcon]에 **색만 입히는** 값(피클 원본 아이콘용). null이면 아이콘을 그대로 그립니다.
  */
 @Composable
 fun RailButton(
@@ -80,13 +83,16 @@ fun RailButton(
     iconRes: Int? = null,
     letter: String? = null,
     character: String? = null,
-    appIcon: ImageBitmap? = null
+    appIcon: ImageBitmap? = null,
+    appIconTint: Color? = null
 ) {
     if (appIcon != null) {
         Image(
             bitmap = appIcon,
             contentDescription = label,
             contentScale = ContentScale.Fit,
+            // v1.2.9: 피클 원본 아이콘은 모양·눈·명암을 그대로 두고 색만 곱해서 입힙니다(Modulate).
+            colorFilter = appIconTint?.let { appIconColorFilter(it) },
             modifier = Modifier
                 .size(sizeDp.dp)
                 .clip(CircleShape)
@@ -189,6 +195,43 @@ fun rememberAppIcon(packages: List<String>): ImageBitmap? {
         }
         found
     }
+}
+
+/**
+ * v1.2.9: 앱 아이콘에 **색만** 입히는 필터.
+ *
+ * 원본 아이콘의 **밝기(명암)만** 남기고 그 밝기에 지정한 색을 곱합니다(휘도 → 색).
+ * 그래서 눈·윤곽·그림자 같은 디테일은 그대로 살고, 원래 아이콘이 무슨 색이든 결과는
+ * 지정한 색 계열(여울 연분홍 `#FFB6C1`, 솔이 하늘색 `#4FC3F7`)로 보입니다.
+ * 단순 `BlendMode.Modulate`는 원본 색을 그대로 곱해서, 초록 아이콘이면 올리브색처럼
+ * 엉뚱한 색이 나오기 때문에 밝기 기준으로 바꿉니다.
+ */
+fun appIconColorFilter(tint: Color): ColorFilter {
+    // 사람 눈이 느끼는 밝기(Rec.709 휘도)로 바꾼 뒤, 그 밝기에 색을 곱합니다.
+    val lr = 0.2126f
+    val lg = 0.7152f
+    val lb = 0.0722f
+    val tr = tint.red
+    val tg = tint.green
+    val tb = tint.blue
+    val matrix = floatArrayOf(
+        lr * tr, lg * tr, lb * tr, 0f, 0f,
+        lr * tg, lg * tg, lb * tg, 0f, 0f,
+        lr * tb, lg * tb, lb * tb, 0f, 0f,
+        0f, 0f, 0f, 1f, 0f
+    )
+    return ColorFilter.colorMatrix(ColorMatrix(matrix))
+}
+
+/**
+ * v1.2.9: 피클 앱 **원본 아이콘**. [packageName]이 없거나(미설치) 읽지 못하면 null 이 되어
+ * 호출한 쪽이 기존 `ㅍ`·`ㄹ` 캐릭터로 그립니다.
+ */
+@Composable
+fun rememberPickleAppIcon(packageName: String?): ImageBitmap? {
+    val name = packageName?.trim().orEmpty()
+    if (name.isEmpty()) return null
+    return rememberAppIcon(listOf(name))
 }
 
 @Composable

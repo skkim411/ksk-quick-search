@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import com.ksk.quicksearch.core.Kind
+import com.ksk.quicksearch.core.PickleApps
 import com.ksk.quicksearch.data.HitSeed
 
 /**
@@ -58,6 +59,15 @@ object AppIndexer {
         out.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
         return out
     }
+
+    /**
+     * v1.2.9: 여울·솔이 버튼에 쓸 **피클 앱 원본 아이콘**의 패키지명.
+     *
+     * 여울 버튼이 여는 앱(일반 영역에 설치된 Pickle)과 같은 앱이고, 솔이(보안폴더)도 원본 아이콘이
+     * 같으므로 둘 다 이 패키지의 아이콘을 씁니다. 피클 앱이 없으면 null 입니다.
+     */
+    fun pickleIconPackage(context: Context): String? =
+        PickleApps.findPackage(installedApps(context), selfPackage = context.packageName)
 
     /**
      * 앱 목록 + 단축어 → 색인 씨앗.
