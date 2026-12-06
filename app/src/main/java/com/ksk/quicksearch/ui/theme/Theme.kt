@@ -27,6 +27,9 @@ val YeoulCyan = Color(0xFF00BCD4)
 val SoliPurple = Color(0xFFAB47BC)
 val AppLinkBlue = Color(0xFF64B5F6)
 
+/** v1.2.4: 국가법령정보(law.go.kr) 버튼 포인트 색 — 인디고. */
+val LawIndigo = Color(0xFF5C6BC0)
+
 private val KskColorScheme = darkColorScheme(
     primary = AccentColor,
     onPrimary = Color.White,

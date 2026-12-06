@@ -12,8 +12,8 @@ android {
         applicationId = "com.ksk.quicksearch"
         minSdk = 26
         targetSdk = 34
-        versionCode = 11
-        versionName = "1.2.3"
+        versionCode = 12
+        versionName = "1.2.4"
         vectorDrawables { useSupportLibrary = true }
     }
 
@@ -68,5 +68,6 @@ dependencies {
     // v1.2.1: 검색 버튼 바가 만드는 구글·네이버 주소 인코딩 테스트
     // v1.2.2: 세로 버튼 줄의 4개+`···` 접기/펼치기 규칙 테스트
     // v1.2.3: 10개 기준 · 여울/솔이 버튼 · 검색 가능 앱 스캔(중복 제외·딥링크 URL·저장 형식) 테스트
+    // v1.2.4: 레일 순서 유지 · 빈 공간 추가/이동/삭제 · 국가법령정보 주소 · Pickle 대기열 테스트
     testImplementation("junit:junit:4.13.2")
 }

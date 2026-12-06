@@ -91,6 +91,10 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
     var stockBar by remember { mutableStateOf(true) }
     var shopBar by remember { mutableStateOf(true) }
 
+    // v1.2.4: 국가법령정보(law.go.kr) 버튼 · 우측 레일 순서(빈 공간 포함)
+    var lawBar by remember { mutableStateOf(true) }
+    var buttonOrder by remember { mutableStateOf<List<String>>(emptyList()) }
+
     // v1.2.3: 여울(메인 Pickle) · 솔이(보안폴더) 바로 실행 버튼 토글
     var pickleBar by remember { mutableStateOf(true) }
     var secureFolderBar by remember { mutableStateOf(true) }
@@ -167,6 +171,8 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                 mapBar = loaded.mapBarEnabled
                 stockBar = loaded.stockBarEnabled
                 shopBar = loaded.shopBarEnabled
+                lawBar = loaded.lawBarEnabled
+                buttonOrder = loaded.buttonOrder
                 pickleBar = loaded.pickleBarEnabled
                 secureFolderBar = loaded.secureFolderBarEnabled
                 loadedOnce = true
@@ -202,6 +208,7 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
         mapBarEnabled = mapBar,
         stockBarEnabled = stockBar,
         shopBarEnabled = shopBar,
+        lawBarEnabled = lawBar,
         pickleBarEnabled = pickleBar,
         secureFolderBarEnabled = secureFolderBar
     )
@@ -213,6 +220,7 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
             "map" -> mapBar = enabled
             "stock" -> stockBar = enabled
             "shop" -> shopBar = enabled
+            "law" -> lawBar = enabled
             SearchButtons.PICKLE -> pickleBar = enabled
             SearchButtons.SECURE_FOLDER -> secureFolderBar = enabled
         }
@@ -229,6 +237,56 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                 app.label + " 버튼을 뺐습니다"
             }
         }
+    }
+
+    /**
+     * v1.2.4: 지금 켜진 버튼과 빈 공간을 레일에 보이는 순서대로 모읍니다.
+     * 설정에서 끈 버튼은 목록에서 빠집니다.
+     */
+    fun currentRailIds(): List<String> {
+        val fixed = SearchButtons.active(
+            google = googleBar,
+            map = mapBar,
+            stock = stockBar,
+            shop = shopBar,
+            law = lawBar,
+            pickle = pickleBar,
+            secureFolder = secureFolderBar
+        )
+        return SearchButtons.order(
+            SearchButtons.rail(fixed, enabledApps.map { it.packageName }),
+            buttonOrder
+        )
+    }
+
+    /** 순서 목록 한 줄에 보여 줄 이름. */
+    fun rowLabel(id: String): String {
+        if (SearchButtons.isSpacer(id)) return "빈 공간"
+        SearchButtons.fixedLabel(id)?.let { return it }
+        val pkg = SearchButtons.packageOf(id) ?: return id
+        val app = enabledApps.firstOrNull { it.packageName == pkg }
+            ?: detectedApps.firstOrNull { it.packageName == pkg }
+        return app?.label ?: pkg
+    }
+
+    /** 바뀐 순서를 화면에 바로 반영하고 저장합니다. */
+    fun saveOrder(next: List<String>) {
+        val value = Prefs.normalizeOrder(next)
+        buttonOrder = value
+        scope.launch { buttonOrder = Prefs.setButtonOrder(context, value) }
+    }
+
+    fun moveButton(id: String, delta: Int) {
+        saveOrder(SearchButtons.move(currentRailIds(), id, delta))
+    }
+
+    fun addSpacer() {
+        val current = currentRailIds()
+        saveOrder(current + SearchButtons.newSpacerId(current))
+    }
+
+    fun removeSpacer(id: String) {
+        saveOrder(SearchButtons.remove(currentRailIds(), id))
     }
 
     fun sync(kind: String) {
@@ -364,16 +422,18 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
             }
 
             item {
-                SettingCard("카톡 자동 입력 (접근성)") {
+                SettingCard("자동 입력 (접근성 · 카톡·여울)") {
                     PermissionRow(
-                        title = "카카오톡 접근성 서비스",
-                        detail = "카톡 검색창을 찾아 이름을 자동 입력",
+                        title = "자동 입력 접근성 서비스",
+                        detail = "카톡 검색창·Pickle 입력창에 검색어를 넣고 전송",
                         granted = kakaoAssist,
                         actionLabel = "설정 열기",
                         onAction = { Permissions.openAccessibilitySettings(context) }
                     )
                     Text(
-                        "켜 두면 퀵서치에서 카톡 버튼을 누른 뒤 15초 안에 카톡이 열릴 때, 친구 검색창을 찾아 이름을 자동으로 넣습니다. 그 밖의 때는 카톡 화면을 읽지도 건드리지도 않습니다.",
+                        "켜 두면 퀵서치에서 카톡 버튼을 누른 뒤 15초 안에 카톡이 열릴 때 친구 검색창에 이름을 넣고, " +
+                            "여울(Pickle) 버튼을 누른 뒤 8초 안에 Pickle 창이 열리면 입력창에 검색어를 넣고 보내기까지 합니다. " +
+                            "그 밖의 때는 다른 앱 화면을 읽지도 건드리지도 않습니다.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSub
                     )
@@ -630,6 +690,12 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                         detail = "네이버 앱에서 상품 검색",
                         checked = shopBar
                     ) { toggleBar("shop", it) }
+                    // v1.2.4: 국가법령정보(law.go.kr) 바로 검색
+                    ToggleRow(
+                        title = "국가법령정보",
+                        detail = "법령명·조문을 law.go.kr 에서 바로 검색 · 인디고 법",
+                        checked = lawBar
+                    ) { toggleBar("law", it) }
                     // v1.2.3: Pickle 바로 실행 버튼 2개
                     ToggleRow(
                         title = "여울 (메인 Pickle)",
@@ -647,6 +713,39 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSub
                     )
+
+                    // v1.2.4: 순서 이동 + 아이콘 사이 빈 공간
+                    Text(
+                        "순서 · 빈 공간",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextMain
+                    )
+                    Text(
+                        "위 · 아래로 순서를 바꾸고, '빈 공간 추가' 로 아이콘 사이를 띄웁니다. 빈 공간도 한 칸으로 세어 10개를 넘으면 ··· 뒤로 접힙니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSub
+                    )
+                    val orderIds = currentRailIds()
+                    if (orderIds.isEmpty()) {
+                        Text(
+                            "켜 둔 버튼이 없습니다. 위에서 버튼을 켜면 여기에 순서대로 나옵니다.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSub
+                        )
+                    } else {
+                        orderIds.forEachIndexed { index, id ->
+                            OrderRow(
+                                label = rowLabel(id),
+                                isSpacer = SearchButtons.isSpacer(id),
+                                canMoveUp = index > 0,
+                                canMoveDown = index < orderIds.lastIndex,
+                                onUp = { moveButton(id, -1) },
+                                onDown = { moveButton(id, 1) },
+                                onDelete = { removeSpacer(id) }
+                            )
+                        }
+                    }
+                    SecondaryButton(text = "빈 공간 추가") { addSpacer() }
                 }
             }
 
@@ -789,7 +888,7 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                     InfoRow("앱 버전", BuildConfig.VERSION_NAME)
                     InfoRow("검색 엔진", "메모리 색인 · " + engineName)
                     InfoRow("특징", "초성 검색 · 1회 패스 · 1~5ms")
-                    InfoRow("검색 버튼", "구글 · 지도 · 증권 · 쇼핑 · 여울 · 솔이 · 감지 앱")
+                    InfoRow("검색 버튼", "구글 · 지도 · 증권 · 쇼핑 · 법령 · 여울 · 솔이 · 감지 앱")
                     InfoRow("동기화 주기", "6시간마다 (백그라운드)")
                     Text(
                         "검색은 전부 기기 안 색인에서 처리됩니다. 노션·드라이브는 제목과 링크만 받아 로컬에 저장합니다. " +
@@ -801,6 +900,58 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun OrderRow(
+    label: String,
+    isSpacer: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onUp: () -> Unit,
+    onDown: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(ChipColor, MaterialTheme.shapes.small)
+            .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (isSpacer) {
+            Text("↕", style = MaterialTheme.typography.labelMedium, color = TextSub)
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (isSpacer) TextSub else TextMain,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        OrderIconButton("▲", canMoveUp, TextMain, onUp)
+        OrderIconButton("▼", canMoveDown, TextMain, onDown)
+        if (isSpacer) OrderIconButton("✕", true, AccentColor, onDelete)
+    }
+}
+
+@Composable
+private fun OrderIconButton(text: String, enabled: Boolean, color: Color, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 9.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (enabled) color else TextSub.copy(alpha = 0.35f)
+        )
     }
 }
 

@@ -145,4 +145,124 @@ class SearchButtonsTest {
         assertFalse(SearchButtons.showsMore(-1))
         assertEquals(0, SearchButtons.rail(emptyList(), emptyList()).size)
     }
+
+    // ---------------------------------------------------------------- v1.2.4 순서 · 빈 공간 · 국가법령정보
+
+    @Test
+    fun `국가법령정보 버튼은 쇼핑 뒤 여울 앞에 붙는다`() {
+        assertEquals(
+            listOf(
+                SearchButtons.GOOGLE, SearchButtons.MAP, SearchButtons.STOCK, SearchButtons.SHOP,
+                SearchButtons.LAW, SearchButtons.PICKLE, SearchButtons.SECURE_FOLDER
+            ),
+            SearchButtons.active(
+                google = true, map = true, stock = true, shop = true,
+                law = true, pickle = true, secureFolder = true
+            )
+        )
+        assertEquals("law_go_kr", SearchButtons.LAW)
+        assertEquals("국가법령정보", SearchButtons.fixedLabel(SearchButtons.LAW))
+        // 기본값(옛 호출)에는 법령 버튼이 들어가지 않습니다.
+        assertEquals(4, SearchButtons.active(true, true, true, true).size)
+    }
+
+    @Test
+    fun `저장한 순서를 먼저 따르고 없는 버튼은 기본 순서 뒤에 붙는다`() {
+        val ids = SearchButtons.rail(
+            SearchButtons.active(true, true, true, true, true, true, true),
+            listOf("com.google.android.youtube")
+        )
+        val saved = listOf(
+            SearchButtons.PICKLE, SearchButtons.SECURE_FOLDER, SearchButtons.GOOGLE
+        )
+        assertEquals(
+            listOf(
+                SearchButtons.PICKLE, SearchButtons.SECURE_FOLDER, SearchButtons.GOOGLE,
+                SearchButtons.MAP, SearchButtons.STOCK, SearchButtons.SHOP, SearchButtons.LAW,
+                "app:com.google.android.youtube"
+            ),
+            SearchButtons.order(ids, saved)
+        )
+    }
+
+    @Test
+    fun `순서에 남아 있어도 꺼진 버튼과 모르는 id 는 그리지 않는다`() {
+        // 증권을 끈 상태: 저장 순서에 stock 이 있어도 빠집니다.
+        val ids = SearchButtons.rail(
+            SearchButtons.active(true, true, false, true, true, true, true),
+            emptyList()
+        )
+        val saved = listOf(
+            SearchButtons.STOCK, SearchButtons.GOOGLE, "app:com.gone.app", SearchButtons.MAP
+        )
+        assertEquals(
+            listOf(SearchButtons.GOOGLE, SearchButtons.MAP, SearchButtons.SHOP, SearchButtons.LAW, SearchButtons.PICKLE, SearchButtons.SECURE_FOLDER),
+            SearchButtons.order(ids, saved)
+        )
+        // 켜진 버튼이 하나도 없으면 빈 공간만 있어도 아무것도 그리지 않습니다.
+        val spacer = SearchButtons.newSpacerId(emptyList(), 7L)
+        assertTrue(SearchButtons.order(emptyList(), listOf(spacer)).isEmpty())
+    }
+
+    @Test
+    fun `빈 공간 id 는 겹치지 않고 같은 자리에 남는다`() {
+        val first = SearchButtons.newSpacerId(emptyList(), 1_700_000_000_000L)
+        assertEquals("spacer:1700000000000", first)
+        val second = SearchButtons.newSpacerId(listOf(first), 1_700_000_000_000L)
+        assertEquals("spacer:1700000000001", second)
+        assertTrue(SearchButtons.isSpacer(first))
+        assertFalse(SearchButtons.isSpacer(SearchButtons.GOOGLE))
+
+        val ids = SearchButtons.rail(SearchButtons.active(true, true, true, true), emptyList())
+        val saved = listOf(SearchButtons.GOOGLE, first, SearchButtons.MAP, second)
+        assertEquals(
+            listOf(SearchButtons.GOOGLE, first, SearchButtons.MAP, second, SearchButtons.STOCK, SearchButtons.SHOP),
+            SearchButtons.order(ids, saved)
+        )
+    }
+
+    @Test
+    fun `순서 이동과 빈 공간 삭제가 목록에 그대로 반영된다`() {
+        val spacer = SearchButtons.newSpacerId(emptyList(), 42L)
+        val ids = listOf(SearchButtons.GOOGLE, SearchButtons.MAP, spacer, SearchButtons.STOCK)
+
+        assertEquals(
+            listOf(SearchButtons.GOOGLE, spacer, SearchButtons.MAP, SearchButtons.STOCK),
+            SearchButtons.move(ids, SearchButtons.MAP, 1)
+        )
+        assertEquals(
+            listOf(SearchButtons.MAP, spacer, SearchButtons.GOOGLE, SearchButtons.STOCK),
+            SearchButtons.move(ids, SearchButtons.GOOGLE, 2)
+        )
+        // 0칸 이동은 그대로
+        assertEquals(ids, SearchButtons.move(ids, SearchButtons.GOOGLE, 0))
+        // 맨 위에서 더 올리거나 맨 아래에서 더 내리면 그대로 둡니다.
+        assertEquals(ids, SearchButtons.move(ids, SearchButtons.GOOGLE, -1))
+        assertEquals(ids, SearchButtons.move(ids, SearchButtons.STOCK, 1))
+        // 없는 id 는 아무 일도 하지 않습니다.
+        assertEquals(ids, SearchButtons.move(ids, "spacer:404", 1))
+
+        assertEquals(
+            listOf(SearchButtons.GOOGLE, SearchButtons.MAP, SearchButtons.STOCK),
+            SearchButtons.remove(ids, spacer)
+        )
+        assertEquals(ids, SearchButtons.remove(ids, "spacer:404"))
+    }
+
+    @Test
+    fun `빈 공간도 한 칸으로 세어 10개를 넘으면 접힌다`() {
+        val buttons = (1..9).map { SearchButtons.appId("app$it") }
+        val ten = buttons + SearchButtons.newSpacerId(buttons, 11L)
+        assertEquals(10, ten.size)
+        assertFalse(SearchButtons.showsMore(ten.size))
+        assertEquals(10, SearchButtons.visibleCount(ten.size, expanded = false))
+
+        val eleven = ten + SearchButtons.newSpacerId(ten, 12L)
+        assertTrue(SearchButtons.showsMore(eleven.size))
+        assertEquals(10, SearchButtons.visibleCount(eleven.size, expanded = false))
+        assertEquals(1, SearchButtons.hiddenCount(eleven.size, expanded = false))
+        // 펼치면 빈 공간까지 전부 보입니다.
+        assertEquals(11, SearchButtons.visibleCount(eleven.size, expanded = true))
+        assertEquals(0, SearchButtons.hiddenCount(eleven.size, expanded = true))
+    }
 }

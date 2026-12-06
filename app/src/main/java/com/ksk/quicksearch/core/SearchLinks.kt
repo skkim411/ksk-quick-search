@@ -34,6 +34,13 @@ object SearchLinks {
     fun naverShopWeb(query: String): String =
         "https://msearch.shopping.naver.com/search/all?query=" + encode(query)
 
+    /**
+     * v1.2.4: 국가법령정보센터(law.go.kr) 법령 검색.
+     * 법령명·조문으로 바로 찾는 `lsSc.do` 검색 화면을 엽니다.
+     */
+    fun lawGoKr(query: String): String =
+        "https://www.law.go.kr/LSW/lsSc.do?menuId=1&query=" + encode(query)
+
     /** 네이버 앱 안 브라우저로 주소를 여는 딥링크. */
     fun naverInApp(url: String): String =
         "naversearchapp://inappbrowser?url=" + encode(url) + "&target=inapp&version=11"

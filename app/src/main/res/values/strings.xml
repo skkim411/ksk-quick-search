@@ -7,6 +7,6 @@
     <string name="shortcut_short">빠른 검색</string>
     <string name="shortcut_long">올인원으로 바로 검색하기</string>
     <string name="search_hint">무엇이든 검색</string>
-    <string name="kakao_accessibility_label">올인원 카톡 자동 입력</string>
-    <string name="kakao_accessibility_desc">올인원에서 카톡 버튼을 누른 뒤 15초 동안만, 카카오톡 친구 검색창을 찾아 이름을 자동으로 입력합니다. 그 밖의 때에는 카카오톡 화면을 읽지도 건드리지도 않습니다.</string>
+    <string name="kakao_accessibility_label">올인원 자동 입력 (카톡·여울)</string>
+    <string name="kakao_accessibility_desc">올인원에서 카톡 버튼을 누른 뒤 15초 동안은 카카오톡 친구 검색창에, 여울(Pickle) 버튼을 누른 뒤 8초 동안은 Pickle 입력창에 검색어를 넣고 보내기까지 합니다. 그 밖의 때에는 다른 앱 화면을 읽지도 건드리지도 않습니다.</string>
 </resources>

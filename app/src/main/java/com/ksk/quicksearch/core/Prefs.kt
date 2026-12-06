@@ -26,12 +26,19 @@ data class AppSettings(
     val mapBarEnabled: Boolean = true,
     val stockBarEnabled: Boolean = true,
     val shopBarEnabled: Boolean = true,
+    /** v1.2.4: 국가법령정보(law.go.kr) 바로 검색 버튼(기본 켜짐). */
+    val lawBarEnabled: Boolean = true,
     /** v1.2.3: 여울(메인 Pickle) 바로 실행 버튼. */
     val pickleBarEnabled: Boolean = true,
     /** v1.2.3: 솔이(보안폴더) 바로 실행 버튼. */
     val secureFolderBarEnabled: Boolean = true,
     /** v1.2.3: 설정에서 켠 '검색 가능 앱' 버튼(켠 순서대로 레일에 붙습니다). */
-    val searchApps: List<SearchableAppScanner.App> = emptyList()
+    val searchApps: List<SearchableAppScanner.App> = emptyList(),
+    /**
+     * v1.2.4: 우측 레일의 순서. 고정 버튼 id · `app:<패키지명>` · `spacer:<고유값>` 이 섞여 있습니다.
+     * 비어 있으면 [SearchButtons.ALL] 기본 순서(뒤에 감지 앱)로 그립니다.
+     */
+    val buttonOrder: List<String> = emptyList()
 ) {
     val hasDriveCredentials: Boolean
         get() = driveAccessToken.isNotBlank() ||
@@ -55,6 +62,8 @@ object Prefs {
     private val BAR_MAP_ON = booleanPreferencesKey("naver_map_enabled")
     private val BAR_STOCK_ON = booleanPreferencesKey("naver_stock_enabled")
     private val BAR_SHOP_ON = booleanPreferencesKey("naver_shop_enabled")
+    // v1.2.4: 국가법령정보(law.go.kr)
+    private val BAR_LAW_ON = booleanPreferencesKey("bar_law_enabled")
 
     // v1.2.3: 여울 · 솔이 바로 실행 버튼
     private val BAR_PICKLE_ON = booleanPreferencesKey("bar_pickle_enabled")
@@ -62,6 +71,9 @@ object Prefs {
 
     /** v1.2.3: 켜 둔 '검색 가능 앱'. `패키지\t방식\t딥링크\t이름` 줄을 줄바꿈으로 잇습니다. */
     private val SEARCH_APPS = stringPreferencesKey("search_apps_enabled")
+
+    /** v1.2.4: 우측 레일 순서(빈 공간 포함). 한 줄에 id 하나씩 저장합니다. */
+    private val BUTTON_ORDER = stringPreferencesKey("button_order")
 
     suspend fun settings(context: Context): AppSettings {
         val prefs = context.kskStore.data.first()
@@ -77,9 +89,11 @@ object Prefs {
             mapBarEnabled = prefs[BAR_MAP_ON] ?: true,
             stockBarEnabled = prefs[BAR_STOCK_ON] ?: true,
             shopBarEnabled = prefs[BAR_SHOP_ON] ?: true,
+            lawBarEnabled = prefs[BAR_LAW_ON] ?: true,
             pickleBarEnabled = prefs[BAR_PICKLE_ON] ?: true,
             secureFolderBarEnabled = prefs[BAR_SECURE_FOLDER_ON] ?: true,
-            searchApps = parseSearchApps(prefs[SEARCH_APPS].orEmpty())
+            searchApps = parseSearchApps(prefs[SEARCH_APPS].orEmpty()),
+            buttonOrder = parseButtonOrder(prefs[BUTTON_ORDER].orEmpty())
         )
     }
 
@@ -95,9 +109,10 @@ object Prefs {
             prefs[BAR_MAP_ON] = settings.mapBarEnabled
             prefs[BAR_STOCK_ON] = settings.stockBarEnabled
             prefs[BAR_SHOP_ON] = settings.shopBarEnabled
+            prefs[BAR_LAW_ON] = settings.lawBarEnabled
             prefs[BAR_PICKLE_ON] = settings.pickleBarEnabled
             prefs[BAR_SECURE_FOLDER_ON] = settings.secureFolderBarEnabled
-            // 앱 단축어 · 검색 가능 앱은 설정 화면의 전용 함수로만 바꾸므로,
+            // 앱 단축어 · 검색 가능 앱 · 버튼 순서는 설정 화면의 전용 함수로만 바꿉니다.
             // 다른 항목 저장 때 덮어쓰지 않습니다.
         }
     }
@@ -113,6 +128,7 @@ object Prefs {
                 "map" -> prefs[BAR_MAP_ON] = enabled
                 "stock" -> prefs[BAR_STOCK_ON] = enabled
                 "shop" -> prefs[BAR_SHOP_ON] = enabled
+                SearchButtons.LAW -> prefs[BAR_LAW_ON] = enabled
                 SearchButtons.PICKLE -> prefs[BAR_PICKLE_ON] = enabled
                 SearchButtons.SECURE_FOLDER -> prefs[BAR_SECURE_FOLDER_ON] = enabled
             }
@@ -146,6 +162,33 @@ object Prefs {
         }
         return updated
     }
+
+    /** ---------------------------------------------------------------- 레일 순서 (v1.2.4) */
+
+    /** 설정에서 정한 우측 레일 순서를 읽습니다(빈 공간 포함). */
+    suspend fun buttonOrder(context: Context): List<String> {
+        val prefs = context.kskStore.data.first()
+        return parseButtonOrder(prefs[BUTTON_ORDER].orEmpty())
+    }
+
+    /** 우측 레일 순서를 저장하고, 저장된 목록을 돌려줍니다. */
+    suspend fun setButtonOrder(context: Context, order: List<String>): List<String> {
+        val value = normalizeOrder(order)
+        context.kskStore.edit { prefs -> prefs[BUTTON_ORDER] = value.joinToString("\n") }
+        return value
+    }
+
+    /** 한 줄에 id 하나씩. 빈 줄·중복은 버리고 앞뒤 공백을 지웁니다. */
+    fun parseButtonOrder(raw: String): List<String> {
+        if (raw.isEmpty()) return emptyList()
+        return normalizeOrder(raw.split('\n'))
+    }
+
+    /** 순서 목록을 저장 가능한 모양으로 다듬습니다. */
+    fun normalizeOrder(order: List<String>): List<String> =
+        order.map { sanitizeField(it) }
+            .filter { it.isNotEmpty() }
+            .distinct()
 
     /** `패키지\t방식\t딥링크\t이름` 줄 목록을 앱 목록으로. 깨진 줄은 건너뜁니다. */
     fun parseSearchApps(raw: String): List<SearchableAppScanner.App> {

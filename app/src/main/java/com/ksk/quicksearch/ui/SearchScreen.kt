@@ -59,6 +59,7 @@ import com.ksk.quicksearch.ui.theme.AccentColor
 import com.ksk.quicksearch.ui.theme.AppLinkBlue
 import com.ksk.quicksearch.ui.theme.BgColor
 import com.ksk.quicksearch.ui.theme.CardColor
+import com.ksk.quicksearch.ui.theme.LawIndigo
 import com.ksk.quicksearch.ui.theme.NaverGreen
 import com.ksk.quicksearch.ui.theme.SoliPurple
 import com.ksk.quicksearch.ui.theme.TextMain
@@ -196,11 +197,19 @@ fun SearchRoute(
             map = settings.mapBarEnabled,
             stock = settings.stockBarEnabled,
             shop = settings.shopBarEnabled,
+            law = settings.lawBarEnabled,
             pickle = settings.pickleBarEnabled,
             secureFolder = settings.secureFolderBarEnabled
         )
-        val ids = SearchButtons.rail(fixed, settings.searchApps.map { it.packageName })
+        val ids = SearchButtons.order(
+            SearchButtons.rail(fixed, settings.searchApps.map { it.packageName }),
+            settings.buttonOrder
+        )
         return ids.mapNotNull { id ->
+            // v1.2.4: 설정에서 넣은 빈 공간 — 아이콘 사이를 띄우는 자리입니다.
+            if (SearchButtons.isSpacer(id)) {
+                return@mapNotNull SearchButtonSpec(id, "빈 공간", TextSub, spacer = true)
+            }
             when (id) {
                 // 구글은 앱 포인트 색(#D84315), 네이버 계열은 네이버 초록(#03C75A) — 배경 없이 선과 아이콘에만 색을 넣습니다.
                 SearchButtons.GOOGLE -> SearchButtonSpec(
@@ -215,13 +224,17 @@ fun SearchRoute(
                 SearchButtons.SHOP -> SearchButtonSpec(
                     id, "네이버 쇼핑 검색", NaverGreen, R.drawable.ic_naver_shop
                 ) { Openers.naverShop(context, query) }
+                // v1.2.4: 국가법령정보(law.go.kr) — 인디고 #5C6BC0 에 '법' 글자.
+                SearchButtons.LAW -> SearchButtonSpec(
+                    id, "국가법령정보 검색", LawIndigo, letter = "법"
+                ) { Openers.lawGoKr(context, query) }
                 // v1.2.3: 여울(메인 Pickle) · 솔이(보안폴더) — 아이콘 대신 글자로 구분합니다.
                 SearchButtons.PICKLE -> SearchButtonSpec(
                     id, "여울(Pickle) 열기", YeoulCyan, letter = "여"
-                ) { Openers.launchPickle(context) }
+                ) { Openers.yeoul(context, query) }
                 SearchButtons.SECURE_FOLDER -> SearchButtonSpec(
                     id, "솔이(보안폴더) 열기", SoliPurple, letter = "솔"
-                ) { Openers.launchSecureFolder(context) }
+                ) { Openers.soli(context, query) }
                 else -> {
                     val packageName = SearchButtons.packageOf(id) ?: return@mapNotNull null
                     val app = settings.searchApps.firstOrNull { it.packageName == packageName }
@@ -237,7 +250,7 @@ fun SearchRoute(
         }
     }
     val railSpecs = buildRailSpecs()
-    val railInsetDp = buttonRailHeightDp(railSpecs.size, buttonsExpanded)
+    val railInsetDp = buttonRailHeightDp(railSpecs, buttonsExpanded)
 
     Column(
         modifier = Modifier
@@ -360,18 +373,23 @@ private fun SearchButtonRail(
         verticalArrangement = Arrangement.spacedBy(RAIL_GAP_DP.dp)
     ) {
         specs.take(shown).forEach { spec ->
-            CircleLineButton(
-                label = spec.label,
-                color = spec.color,
-                iconRes = spec.iconRes,
-                letter = spec.letter,
-                onClick = spec.onClick
-            )
+            if (spec.spacer) {
+                // v1.2.4: 설정에서 넣은 빈 공간 — 버튼 그룹 사이를 띄웁니다.
+                Spacer(Modifier.height(SPACER_HEIGHT_DP.dp))
+            } else {
+                CircleLineButton(
+                    label = spec.label,
+                    color = spec.color,
+                    iconRes = spec.iconRes,
+                    letter = spec.letter,
+                    onClick = spec.onClick
+                )
+            }
         }
         if (SearchButtons.showsMore(specs.size)) {
             val hidden = SearchButtons.hiddenCount(specs.size, expanded)
             CircleLineButton(
-                label = if (expanded) "버튼 접기" else "버튼 $hidden 개 더 보기",
+                label = if (expanded) "버튼 접기" else "$hidden 개 더 보기",
                 color = TextSub,
                 dots = true,
                 onClick = onToggle
@@ -387,7 +405,9 @@ private class SearchButtonSpec(
     val color: Color,
     val iconRes: Int? = null,
     val letter: String? = null,
-    val onClick: () -> Unit
+    /** v1.2.4: 버튼 대신 빈 공간을 그리는 자리. */
+    val spacer: Boolean = false,
+    val onClick: () -> Unit = {}
 )
 
 /** 버튼 지름 · 간격 · 오른쪽 여백(v1.2.3: 10개까지 들어가게 34dp · 6dp). */
@@ -395,18 +415,23 @@ private const val BUTTON_SIZE_DP = 34
 private const val RAIL_GAP_DP = 6
 private const val RAIL_END_DP = 8
 
+/** v1.2.4: 설정에서 넣은 빈 공간 하나의 높이. */
+private const val SPACER_HEIGHT_DP = 22
+
 /**
  * 레일이 차지하는 세로 높이(dp). 결과 목록 아래 여백을 이 값만큼 둡니다.
  * v1.2.3: 버튼이 10개까지 늘어도 목록을 밀어내지 않도록 여백은 [RAIL_MAX_INSET_DP]까지만 둡니다.
  */
 private const val RAIL_MAX_INSET_DP = 120
 
-private fun buttonRailHeightDp(total: Int, expanded: Boolean): Int {
-    val shown = SearchButtons.visibleCount(total, expanded)
-    if (shown <= 0) return 0
-    val count = if (SearchButtons.showsMore(total)) shown + 1 else shown
-    val full = count * BUTTON_SIZE_DP + (count - 1) * RAIL_GAP_DP
-    return full.coerceAtMost(RAIL_MAX_INSET_DP)
+private fun buttonRailHeightDp(specs: List<SearchButtonSpec>, expanded: Boolean): Int {
+    val shown = specs.take(SearchButtons.visibleCount(specs.size, expanded))
+    if (shown.isEmpty()) return 0
+    var total = 0
+    shown.forEach { spec -> total += if (spec.spacer) SPACER_HEIGHT_DP else BUTTON_SIZE_DP }
+    total += (shown.size - 1) * RAIL_GAP_DP
+    if (SearchButtons.showsMore(specs.size)) total += RAIL_GAP_DP + BUTTON_SIZE_DP
+    return total.coerceAtMost(RAIL_MAX_INSET_DP)
 }
 
 @Composable

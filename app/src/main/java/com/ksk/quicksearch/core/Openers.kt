@@ -87,17 +87,28 @@ object Openers {
 
     /**
      * v1.2.3: 여울(메인 Pickle) 바로 열기.
-     * 설치 앱 중 라벨이 `Pickle` 인 앱을 찾아([PickleApps.findPackage]) 런처 인텐트로 엽니다.
-     * 라벨은 기기 언어·버전에 따라 달라질 수 있어 이름 → 패키지명 순서로 찾습니다.
+     * v1.2.4: 검색어가 있으면 클립보드에 복사하고, 접근성 서비스에 **자동 입력·전송 대기열**을 건 뒤 앱을 엽니다.
+     *
+     * 설치 앱 중 라벨이 `Pickle` 인 앱을 찾아([PickleApps.findPackage]) 런처 인텐트로 열고,
+     * [PicklePendingFill]에 검색어를 걸어 둡니다(8초). 접근성 서비스가 Pickle 창을 찾으면 입력창에
+     * 검색어를 넣고 `보내기`·`전송`·`Send` 버튼까지 눌러 줍니다(1회 처리 후 대기열은 비웁니다).
+     * 검색어가 비어 있으면 앱만 엽니다.
      */
-    fun launchPickle(context: Context): Boolean {
-        val packageName = PickleApps.findPackage(
-            AppIndexer.installedApps(context),
-            selfPackage = context.packageName
-        )
+    fun yeoul(context: Context, query: String = ""): Boolean {
+        val apps = AppIndexer.installedApps(context)
+        val packageName = PickleApps.findPackage(apps, selfPackage = context.packageName)
         if (packageName.isNullOrBlank()) {
             toast(context, "Pickle 앱을 찾지 못했습니다")
             return false
+        }
+        val text = query.trim()
+        if (text.isNotEmpty()) {
+            copyToClipboard(context, text)
+            PicklePendingFill.setPending(text, packageName, autoSend = true)
+            // 접근성 서비스가 꺼져 있으면 자동 입력이 되지 않으므로, 붙여넣을 수 있게 복사했다고 알립니다.
+            if (!Permissions.hasKakaoAssistAccess(context)) {
+                toast(context, "'$text' 복사됨 · 접근성을 켜면 자동 입력됩니다")
+            }
         }
         return app(context, packageName)
     }
@@ -107,8 +118,18 @@ object Openers {
      *
      * 삼성 녹스(Knox) 보안폴더는 격리된 프로필이라 바깥 프로필에서 내부 Pickle 앱의 액티비티를
      * 직접 부를 수 없습니다. 그래서 보안폴더 앱(`com.samsung.knox.securefolder`) 자체를 엽니다.
-     * 열린 보안폴더 안에서 피클 아이콘을 한 번 더 누르면 됩니다.
+     * v1.2.4: 검색어가 있으면 클립보드에 복사하고, 보안폴더에서 붙여넣도록 토스트로 알립니다.
      */
+    fun soli(context: Context, query: String = ""): Boolean {
+        val text = query.trim()
+        if (text.isNotEmpty()) {
+            copyToClipboard(context, text)
+            toast(context, "검색어가 복사되었습니다 · 보안폴더에서 붙여넣으세요")
+        }
+        return launchSecureFolder(context)
+    }
+
+    /** 보안폴더 앱 자체를 여는 부분([soli]에서 부릅니다). */
     fun launchSecureFolder(context: Context): Boolean {
         val launcher = try {
             context.packageManager.getLaunchIntentForPackage(PickleApps.SECURE_FOLDER_PACKAGE)
@@ -253,6 +274,23 @@ object Openers {
         }
         if (tryStart(context, Intent(Intent.ACTION_VIEW, Uri.parse(SearchLinks.naverMapWeb(text))))) return true
         toast(context, "지도를 열 수 없습니다")
+        return false
+    }
+
+    /**
+     * v1.2.4: 국가법령정보센터(law.go.kr)에서 검색어로 법령을 찾습니다.
+     * 크롬을 먼저 쓰고, 없으면 기본 브라우저로 엽니다.
+     */
+    fun lawGoKr(context: Context, query: String): Boolean {
+        val text = query.trim()
+        if (text.isEmpty()) {
+            toast(context, "검색어가 없습니다")
+            return false
+        }
+        val uri = Uri.parse(SearchLinks.lawGoKr(text))
+        if (tryStart(context, Intent(Intent.ACTION_VIEW, uri).setPackage(CHROME_PACKAGE))) return true
+        if (tryStart(context, Intent(Intent.ACTION_VIEW, uri))) return true
+        toast(context, "브라우저를 열 수 없습니다")
         return false
     }
 

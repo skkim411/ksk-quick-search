@@ -66,6 +66,18 @@ class SearchLinksTest {
     }
 
     @Test
+    fun `국가법령정보는 법령 검색 주소로 검색어를 인코딩한다`() {
+        assertEquals(
+            "https://www.law.go.kr/LSW/lsSc.do?menuId=1&query=%EA%B1%B4%EC%B6%95%EB%B2%95",
+            SearchLinks.lawGoKr("건축법")
+        )
+        assertEquals(
+            "https://www.law.go.kr/LSW/lsSc.do?menuId=1&query=%EA%B0%9C%EC%9D%B8%EC%A0%95%EB%B3%B4%20%EB%B3%B4%ED%98%B8%EB%B2%95",
+            SearchLinks.lawGoKr("  개인정보 보호법 ")
+        )
+    }
+
+    @Test
     fun `네이버 앱 딥링크는 target 과 version 을 항상 붙인다`() {
         assertEquals(
             "naversearchapp://inappbrowser?url=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1&target=inapp&version=11",
