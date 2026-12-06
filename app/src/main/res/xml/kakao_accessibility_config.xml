@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  퀵서치 자동 입력 접근성 서비스 설정 (v1.1.3 → v1.2.4)
+  퀵서치 자동 입력 접근성 서비스 설정 (v1.1.3 → v1.2.5)
 
   - 서비스 이름·선언(KakaoAssistService)은 v1.1.3과 같습니다. 설정에서 켜 둔 접근성 권한을
     다시 켤 필요가 없도록 클래스명과 매니페스트는 그대로 두고, 안에서 하는 일만 늘렸습니다.
   - 하는 일은 두 가지뿐이고, 둘 다 퀵서치에서 버튼을 누른 직후의 짧은 대기열이 있을 때만 동작합니다.
       · 카카오톡: 카톡 버튼 → 15초 (KakaoPendingSearch)
-      · Pickle(여울): 여울 버튼 → 8초 (PicklePendingFill)
+      · 여울(Pickle) · 국가법령정보 앱: 여울·법 버튼 → 8초·15초 (PendingAutoFill)
     그 밖에는 이벤트를 받아도 즉시 돌아가며 화면을 읽지 않습니다.
-  - Pickle 앱의 패키지명은 기기마다 다를 수 있어 v1.2.4부터 packageNames 제한을 두지 않습니다.
-    대신 코드에서 대기열의 대상 패키지(또는 이름에 pickle 포함)일 때만 창 내용을 읽습니다.
+  - 대상 앱의 패키지명은 기기마다 다를 수 있어 v1.2.4부터 packageNames 제한을 두지 않습니다.
+    대신 코드에서 대기열의 대상 패키지일 때만 창 내용을 읽습니다.
+  - v1.2.5: 글자를 넣은 뒤 200ms 기다렸다가 다시 읽어 '보내기·전송·검색'으로 분명히 적힌 버튼만 누릅니다.
+    '녹음·마이크·음성'이 적힌 버튼은 후보에서 빼고, 확실한 버튼이 없으면 위치로 짐작해 누르지 않습니다.
   - flagReportViewIds: 검색·전송 버튼을 viewIdResourceName 으로 찾기 위해 필요.
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"

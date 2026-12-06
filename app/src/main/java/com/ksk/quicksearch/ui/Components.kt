@@ -256,14 +256,18 @@ private fun metaLine(hit: Hit): String {
     return parts.joinToString(" · ")
 }
 
+/**
+ * 결과 카드 한 장. v1.2.5: 연락처의 **전화·문자·카톡 버튼만** 오른쪽에 두고,
+ * 그 밖의 결과(노션·드라이브·북마크·파일·앱·문자·통화기록 등)는 오른쪽 바로가기 아이콘 없이
+ * **카드 전체를 탭해** 열립니다(행을 가리지 않아 누르기 편합니다).
+ */
 @Composable
 fun HitCard(
     hit: Hit,
     onClick: () -> Unit,
     onCall: (() -> Unit)? = null,
     onSms: (() -> Unit)? = null,
-    onKakao: (() -> Unit)? = null,
-    showOpenIcon: Boolean = true
+    onKakao: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
@@ -304,9 +308,6 @@ fun HitCard(
         }
         if (onKakao != null) {
             IconAction(R.drawable.ic_kakao, "카카오톡 열기", onKakao, tint = KakaoColor, boxSize = 30, iconSize = 17)
-        }
-        if (onCall == null && onSms == null && showOpenIcon) {
-            IconAction(R.drawable.ic_open, "열기", onClick, tint = TextSub, boxSize = 30, iconSize = 14)
         }
     }
 }

@@ -37,6 +37,8 @@
         </intent>
         <package android:name="notion.id" />
         <package android:name="com.kakao.talk" />
+        <!-- v1.2.5: 국가법령정보 공식 앱 설치 여부 확인 -->
+        <package android:name="com.insideinfo.KoreaLawHybrid" />
     </queries>
 
     <application

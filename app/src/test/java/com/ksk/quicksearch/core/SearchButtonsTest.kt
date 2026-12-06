@@ -265,4 +265,18 @@ class SearchButtonsTest {
         assertEquals(11, SearchButtons.visibleCount(eleven.size, expanded = true))
         assertEquals(0, SearchButtons.hiddenCount(eleven.size, expanded = true))
     }
+
+    @Test
+    fun `결과 카드는 세로 버튼 줄 폭 52dp 만큼 오른쪽을 비운다`() {
+        // v1.2.5: 연락처의 전화·문자·카톡 버튼이 우측 세로 아이콘 밑에 깔리지 않게 하는 여백.
+        // 버튼 34dp + 오른쪽 여백 8dp + 여유 10dp = 52dp 입니다.
+        assertEquals(34, SearchButtons.RAIL_BUTTON_SIZE_DP)
+        assertEquals(8, SearchButtons.RAIL_END_DP)
+        assertEquals(10, SearchButtons.RAIL_CLEARANCE_DP)
+        assertEquals(52, SearchButtons.RESULT_END_INSET_DP)
+        assertEquals(
+            SearchButtons.RAIL_BUTTON_SIZE_DP + SearchButtons.RAIL_END_DP + SearchButtons.RAIL_CLEARANCE_DP,
+            SearchButtons.RESULT_END_INSET_DP
+        )
+    }
 }

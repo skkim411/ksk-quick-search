@@ -1,28 +1,31 @@
 package com.ksk.quicksearch.access
 
 import android.accessibilityservice.AccessibilityService
-import android.graphics.Rect
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.ksk.quicksearch.core.AutoFillRules
 import com.ksk.quicksearch.core.KakaoPendingSearch
-import com.ksk.quicksearch.core.PicklePendingFill
+import com.ksk.quicksearch.core.PendingAutoFill
 
 /**
- * 퀵서치의 **자동 입력 접근성 서비스** (v1.1.3 → v1.2.4).
+ * 퀵서치의 **자동 입력 접근성 서비스** (v1.1.3 → v1.2.5).
  *
  * 클래스 이름과 매니페스트 선언은 v1.1.3 그대로라, 성국님이 이미 켜 둔 접근성 권한을 다시 설정할 필요가 없습니다.
- * 안에서 하는 일만 두 갈래로 늘었고, **대기열에 값이 있을 때만** 화면을 읽습니다.
+ * 안에서 하는 일만 늘었고, **대기열에 값이 있을 때만** 화면을 읽습니다.
  *
  *  1) 카카오톡(`com.kakao.talk`) — 퀵서치에서 카톡 버튼을 누른 뒤 15초([KakaoPendingSearch])
  *     - 화면에 이미 검색용 `EditText`가 있으면 `ACTION_SET_TEXT`로 이름을 넣고 대기를 지웁니다.
  *     - 아직 없으면 contentDescription·viewId에 search가 있는 노드를 찾아 `ACTION_CLICK`(600ms 쿨다운).
- *  2) Pickle(여울) — 퀵서치에서 **여울 버튼**을 누른 뒤 8초([PicklePendingFill])
- *     - 대상 창(Pickle 패키지, 또는 패키지명에 pickle 포함)이면 입력창(`isEditable`/`EditText`)을 찾아
- *       `ACTION_SET_TEXT`로 넣고(실패하면 `ACTION_FOCUS` + `ACTION_PASTE`),
- *       `보내기`·`전송`·`Send` 로 읽히는 버튼(없으면 입력창과 같은 줄 오른쪽의 클릭 가능한 버튼)을 눌러 전송합니다.
- *     - 중복 전송을 막기 위해 입력·전송을 한 번 처리한 뒤 대기열을 즉시 비웁니다.
+ *  2) 여울(Pickle) · 국가법령정보 앱 — 퀵서치에서 여울·법 버튼을 누른 뒤([PendingAutoFill])
+ *     - 대상 창이면 입력창(`isEditable`/`EditText`)을 찾아 `ACTION_SET_TEXT`로 넣고(실패하면 `ACTION_FOCUS` + `ACTION_PASTE`),
+ *       **200ms 기다린 뒤 화면을 다시 읽어** `보내기`·`전송`(여울) 또는 `검색`(법령 앱)으로 분명히 적힌 버튼을 누릅니다.
+ *     - v1.2.5: `녹음`·`마이크`·`음성`·`mic`·`record`·`voice` 가 적힌 노드는 후보에서 아예 빼고,
+ *       분명한 버튼이 없으면 **위치로 짐작해 누르지 않고 입력만 남긴 채 끝냅니다**(녹음 버튼 오클릭 원천 차단).
+ *     - 중복 입력을 막기 위해 입력·클릭을 한 번 처리한 뒤 대기열을 즉시 비웁니다.
  *
  * 그 밖의 앱·시점에는 이벤트를 받아도 곧바로 돌아가므로 화면을 읽지도 건드리지도 않습니다.
  */
@@ -37,16 +40,27 @@ class KakaoAssistService : AccessibilityService() {
     /** 지금까지 처리하던 카톡 대기 검색어(값이 바뀌면 새 요청으로 봄). */
     private var pendingSeen: String? = null
 
-    // ---------------------------------------------------------------- Pickle(여울) 자동 입력 상태
+    // ---------------------------------------------------------------- 자동 입력(여울 · 법령 앱) 상태
 
-    /** 지금 처리하던 Pickle 대기 검색어. */
-    private var pickleSeen: String? = null
+    /** 지금 처리하던 요청의 신원(검색어 + 요청 시각). 값이 바뀌면 새 요청으로 봅니다. */
+    private var fillSeenId: String? = null
 
     /** 이번 요청에서 입력창에 글자를 넣는 데 성공했는지(같은 글자를 두 번 넣지 않도록). */
-    private var pickleFilled = false
+    private var fillDone = false
 
-    /** 전송 버튼을 눌러 본 횟수. 화면이 늦게 그려질 때 몇 번만 다시 시도합니다. */
-    private var pickleSendAttempts = 0
+    /** 입력창을 넣은 대상 패키지. 200ms 뒤 다시 읽을 때 같은 앱인지 확인합니다. */
+    private var fillPackage: String? = null
+
+    /** 전송·검색 버튼을 눌러 본 횟수. 화면이 늦게 그려질 때 몇 번만 다시 시도합니다. */
+    private var actionAttempts = 0
+
+    /** 이미 200ms 뒤 클릭을 예약해 두었는지(이벤트가 여러 번 와도 한 번만). */
+    private var actionScheduled = false
+
+    /** 200ms 뒤(또는 재시도 시) 화면을 다시 읽고 버튼을 찾는 일. */
+    private val actionRunnable = Runnable { attemptAction() }
+
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
@@ -55,7 +69,7 @@ class KakaoAssistService : AccessibilityService() {
             handleKakao()
             return
         }
-        handlePickle(packageName)
+        handleAutoFill(packageName)
     }
 
     override fun onInterrupt() {
@@ -68,7 +82,12 @@ class KakaoAssistService : AccessibilityService() {
         lastClickAt = 0L
         clickAttempts = 0
         pendingSeen = null
-        resetPickle()
+        resetFill()
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 
     // ---------------------------------------------------------------- 카카오톡
@@ -96,15 +115,21 @@ class KakaoAssistService : AccessibilityService() {
         }
     }
 
-    // ---------------------------------------------------------------- Pickle(여울)
+    // ---------------------------------------------------------------- 자동 입력(여울 · 법령 앱)
 
-    private fun handlePickle(packageName: String) {
-        val pending = PicklePendingFill.peekFor(packageName) ?: return
-        if (pending.text != pickleSeen) {
-            pickleSeen = pending.text
-            pickleFilled = false
-            pickleSendAttempts = 0
+    private fun handleAutoFill(packageName: String) {
+        val pending = PendingAutoFill.peekFor(packageName) ?: return
+        val id = pending.text + "@" + pending.setAt
+        if (id != fillSeenId) {
+            fillSeenId = id
+            fillDone = false
+            fillPackage = null
+            actionAttempts = 0
+            actionScheduled = false
+            mainHandler.removeCallbacks(actionRunnable)
         }
+        // 이미 입력을 마쳤으면, 버튼 클릭은 예약된 [actionRunnable] 이 맡습니다.
+        if (fillDone) return
 
         val root = rootInActiveWindow ?: return
         // 활성 창이 정말 그 패키지일 때만 손댑니다.
@@ -112,33 +137,74 @@ class KakaoAssistService : AccessibilityService() {
 
         try {
             val editable = findEditable(root) ?: return
-            if (!pickleFilled) {
-                if (!fillTextWithPasteFallback(editable, pending.text)) return
-                pickleFilled = true
-            }
-            if (!pending.autoSend) {
-                resetPickle()
-                PicklePendingFill.clear()
+            if (!fillTextWithPasteFallback(editable, pending.text)) return
+            fillDone = true
+            fillPackage = packageName
+            if (pending.action == PendingAutoFill.Action.NONE) {
+                // 입력만 하고 끝내는 요청(붙여넣기용).
+                finishRequest()
                 return
             }
-            if (clickSendButton(root, editable)) {
-                // 한 번 보냈으면 바로 비웁니다(중복 전송 방지).
-                resetPickle()
-                PicklePendingFill.clear()
-            } else if (++pickleSendAttempts >= MAX_SEND_ATTEMPTS) {
-                // 전송 버튼을 찾지 못했습니다. 입력은 그대로 두고 대기열만 비웁니다(직접 누르면 됩니다).
-                resetPickle()
-                PicklePendingFill.clear()
-            }
+            // v1.2.5: 글자를 넣은 직후에는 앱이 아직 마이크 버튼을 전송 버튼으로 바꾸지 않았습니다.
+            // 200ms 기다렸다가 화면을 다시 읽어야 전송·검색 버튼을 제대로 찾습니다.
+            scheduleAction(FILL_SETTLE_MS)
         } catch (t: Throwable) {
             // 다음 이벤트에서 다시 시도합니다.
         }
     }
 
-    private fun resetPickle() {
-        pickleSeen = null
-        pickleFilled = false
-        pickleSendAttempts = 0
+    /** [delayMs] 뒤에 화면을 다시 읽고 버튼을 찾습니다(이벤트가 여러 번 와도 한 번만 예약). */
+    private fun scheduleAction(delayMs: Long) {
+        if (actionScheduled) return
+        actionScheduled = true
+        mainHandler.removeCallbacks(actionRunnable)
+        mainHandler.postDelayed(actionRunnable, delayMs)
+    }
+
+    /**
+     * 입력이 끝난 뒤 실행됩니다. 화면을 **다시 읽어** 분명한 전송·검색 버튼만 누릅니다.
+     *
+     * 분명한 버튼을 찾지 못하면 위치로 짐작해 누르지 않고(=녹음 버튼 오클릭 방지) 입력만 남긴 채 끝냅니다.
+     */
+    private fun attemptAction() {
+        actionScheduled = false
+        val pending = PendingAutoFill.peek() ?: return
+        val packageName = fillPackage ?: return
+        if (!PendingAutoFill.matchesPackage(packageName, pending.packageNames)) {
+            finishRequest()
+            return
+        }
+
+        val root = rootInActiveWindow
+        val clicked = root != null &&
+            root.packageName?.toString() == packageName &&
+            clickActionButton(root, pending.action)
+
+        if (clicked) {
+            finishRequest()
+            return
+        }
+        if (++actionAttempts >= MAX_ACTION_ATTEMPTS) {
+            // 확실한 버튼이 끝내 보이지 않았습니다. 입력은 그대로 두고 대기열만 비웁니다(직접 누르면 됩니다).
+            finishRequest()
+            return
+        }
+        scheduleAction(ACTION_RETRY_MS * actionAttempts)
+    }
+
+    /** 요청을 끝냅니다(대기열 비우기 + 상태 초기화). */
+    private fun finishRequest() {
+        resetFill()
+        PendingAutoFill.clear()
+    }
+
+    private fun resetFill() {
+        fillSeenId = null
+        fillDone = false
+        fillPackage = null
+        actionAttempts = 0
+        actionScheduled = false
+        mainHandler.removeCallbacks(actionRunnable)
     }
 
     // ---------------------------------------------------------------- 입력창 찾기 / 입력
@@ -226,60 +292,47 @@ class KakaoAssistService : AccessibilityService() {
         return label == "검색" || label.equals("search", ignoreCase = true)
     }
 
-    // ---------------------------------------------------------------- 전송 버튼 찾기 / 클릭 (v1.2.4)
+    // ---------------------------------------------------------------- 전송·검색 버튼 찾기 / 클릭 (v1.2.5)
 
     /**
-     * 전송 버튼을 찾아 누릅니다.
-     *  1) `보내기` · `전송` · `Send` 로 읽히는 노드(글자 또는 contentDescription)
-     *  2) 없으면 **입력창과 같은 줄의 오른쪽**에 있는 클릭 가능한 노드 중 가장 작은 것(전송 아이콘 버튼)
+     * [action]에 맞는 버튼을 찾아 누릅니다.
+     *
+     *  - 글자·설명이 `보내기`·`전송`·`send`(전송) 또는 `검색`·`search`(검색)인 노드만 후보입니다([AutoFillRules]).
+     *  - `녹음`·`마이크`·`음성`·`mic`·`record`·`voice` 가 섞인 노드는 후보에서 빠집니다.
+     *  - 글자·설명이 그 단어 하나뿐인 버튼([AutoFillRules.STRONG])을 먼저 누르고,
+     *    없을 때만 그 단어가 들어 있는 버튼([AutoFillRules.WEAK])을 누릅니다.
+     *  - 위치로 짐작하는 폴백은 v1.2.5에서 없앴습니다(녹음 버튼 오클릭의 원인).
      */
-    private fun clickSendButton(root: AccessibilityNodeInfo, editable: AccessibilityNodeInfo): Boolean {
-        var visited = 0
-        val queue = ArrayDeque<AccessibilityNodeInfo>()
-        queue.add(root)
-        while (queue.isNotEmpty() && visited < MAX_NODES) {
-            val node = queue.removeFirst()
-            visited++
-            if (!isEditable(node) && looksLikeSend(node)) {
-                val target = clickableSelfOrAncestor(node)
-                if (target != null && target.isEnabled &&
-                    target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                ) {
-                    return true
-                }
-            }
-            for (i in 0 until node.childCount) {
-                val child = node.getChild(i) ?: continue
-                queue.add(child)
-            }
-        }
-        return clickSendByPosition(root, editable)
-    }
-
-    /** 입력창과 같은 줄(세로로 겹침)의 오른쪽에 붙은, 가장 작은 클릭 가능 노드를 누릅니다. */
-    private fun clickSendByPosition(root: AccessibilityNodeInfo, editable: AccessibilityNodeInfo): Boolean {
-        val anchor = Rect()
-        editable.getBoundsInScreen(anchor)
-        if (anchor.width() <= 0 || anchor.height() <= 0) return false
-        val tolerance = (SEND_ROW_TOLERANCE_DP * resources.displayMetrics.density).toInt()
-
+    private fun clickActionButton(root: AccessibilityNodeInfo, action: PendingAutoFill.Action): Boolean {
         var best: AccessibilityNodeInfo? = null
-        var bestArea = Int.MAX_VALUE
+        var bestScore = AutoFillRules.NONE
+
         var visited = 0
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
         while (queue.isNotEmpty() && visited < MAX_NODES) {
             val node = queue.removeFirst()
             visited++
-            if (node.isClickable && node.isEnabled && !isEditable(node)) {
-                val bounds = Rect()
-                node.getBoundsInScreen(bounds)
-                val sameRow = bounds.top < anchor.bottom && bounds.bottom > anchor.top
-                val rightSide = bounds.left >= anchor.right - tolerance
-                val area = bounds.width() * bounds.height()
-                if (sameRow && rightSide && area > 0 && area < bestArea) {
-                    best = node
-                    bestArea = area
+            if (!isEditable(node)) {
+                val score = AutoFillRules.score(
+                    action,
+                    node.text?.toString(),
+                    node.contentDescription?.toString()
+                )
+                if (score == AutoFillRules.STRONG) {
+                    val target = clickableSelfOrAncestor(node)
+                    if (target != null && target.isEnabled &&
+                        target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    ) {
+                        return true
+                    }
+                } else if (score > bestScore) {
+                    // 확실한 버튼이 없을 때를 대비해 '들어 있는' 후보 하나를 기억해 둡니다.
+                    val target = clickableSelfOrAncestor(node)
+                    if (target != null && target.isEnabled) {
+                        best = target
+                        bestScore = score
+                    }
                 }
             }
             for (i in 0 until node.childCount) {
@@ -288,15 +341,6 @@ class KakaoAssistService : AccessibilityService() {
             }
         }
         return best?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
-    }
-
-    /** 글자나 설명이 보내기·전송·Send를 가리키는가. */
-    private fun looksLikeSend(node: AccessibilityNodeInfo): Boolean {
-        val text = node.text?.toString()?.trim().orEmpty()
-        val description = node.contentDescription?.toString()?.trim().orEmpty()
-        val compact = (text + " " + description).replace(" ", "").lowercase()
-        if (compact.isBlank()) return false
-        return compact.contains("보내기") || compact.contains("전송") || compact.contains("send")
     }
 
     /** 노드 자신이 클릭 불가면 가까운 부모(최대 4단계) 중 클릭 가능한 노드를 씁니다. */
@@ -320,11 +364,14 @@ class KakaoAssistService : AccessibilityService() {
         /** 대기 검색어 하나당 검색 버튼 클릭 상한. */
         const val MAX_CLICKS = 3
 
-        /** Pickle 전송 버튼을 다시 시도하는 최대 횟수. */
-        const val MAX_SEND_ATTEMPTS = 5
+        /** 글자를 넣은 뒤 화면이 전송·검색 버튼으로 바뀌기를 기다리는 시간(v1.2.5). */
+        const val FILL_SETTLE_MS = 200L
 
-        /** 같은 줄 판단의 여유(입력창 오른쪽 끝에서 이만큼 왼쪽까지 인정). */
-        const val SEND_ROW_TOLERANCE_DP = 12
+        /** 전송·검색 버튼을 다시 찾기 전에 기다리는 시간(시도할수록 조금씩 늘립니다). */
+        const val ACTION_RETRY_MS = 250L
+
+        /** 전송·검색 버튼을 찾아보는 최대 횟수. */
+        const val MAX_ACTION_ATTEMPTS = 5
 
         /** 노드 탐색 상한(아주 깊은 화면에서도 한 번에 끝나도록). */
         const val MAX_NODES = 900

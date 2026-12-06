@@ -82,12 +82,18 @@ import kotlinx.coroutines.withContext
  *    v1.2.3: 10개까지는 `···` 없이 전부 보이고, 그보다 많으면 위 10개 아래 `···` 버튼이 붙어 나머지를 펼치고 접습니다.
  *    레일은 34dp 버튼 · 6dp 간격으로 조밀하게 쌓고, 화면이 작으면 레일 안에서 위아래로 스크롤됩니다.
  *  - 검색어가 비어 있을 때는 결과를 그리지 않습니다(색인 현황·최근 검색 없음).
+ *  - v1.2.5: 앱이 다시 앞으로 나올 때마다 검색어가 비고(keyboard 포함) 빈 검색창으로 시작합니다.
+ *    결과 카드는 오른쪽으로 [SearchButtons.RESULT_END_INSET_DP]만큼 비워, 연락처의 전화·문자·카톡 버튼이
+ *    세로 버튼 줄과 겹치지 않습니다. 연락처를 뺀 결과의 오른쪽 바로가기 아이콘은 없앴습니다(행 전체 탭).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SearchRoute(
     initialQuery: String,
     resumeTick: Int,
+    clearTick: Int = 0,
+    incomingQuery: String = "",
+    incomingQueryTick: Int = 0,
     onSettings: () -> Unit,
     onClose: () -> Unit,
     onShowKeyboard: () -> Unit
@@ -98,7 +104,9 @@ fun SearchRoute(
     val engine = remember(database) { SearchEngine(database) }
     val focusRequester = remember { FocusRequester() }
 
-    var query by rememberSaveable { mutableStateOf(initialQuery) }
+    // v1.2.5: 프로세스가 살아 있든(화면만 다시 열림) 아니든 항상 빈 검색창으로 시작하도록
+    // rememberSaveable 대신 remember 를 씁니다(프로세스 재생성 때 이전 검색어가 되살아나지 않게).
+    var query by remember { mutableStateOf(initialQuery) }
     var outcome by remember { mutableStateOf<SearchOutcome?>(null) }
     var totalIndexed by remember { mutableIntStateOf(0) }
     var readyTick by remember { mutableIntStateOf(0) }
@@ -164,6 +172,30 @@ fun SearchRoute(
 
     LaunchedEffect(Unit) {
         delay(160)
+        focusRequester.requestFocus()
+        onShowKeyboard()
+    }
+
+    // v1.2.5: 백그라운드/다른 앱에서 돌아올 때마다 검색어를 비우고 키보드를 바로 올립니다.
+    // 색인·프로세스는 그대로라 다시 여는 속도는 v1.2.4와 같습니다.
+    LaunchedEffect(clearTick) {
+        if (clearTick == 0) return@LaunchedEffect
+        query = ""
+        outcome = null
+        sheetKind = null
+        delay(40)
+        focusRequester.requestFocus()
+        onShowKeyboard()
+    }
+
+    // v1.2.5: 이미 떠 있는 상태에서 딥링크·검색 인텐트로 검색어가 들어오면 그 검색어로 시작합니다.
+    LaunchedEffect(incomingQueryTick) {
+        if (incomingQueryTick == 0) return@LaunchedEffect
+        query = incomingQuery
+        if (incomingQuery.isBlank()) {
+            outcome = null
+        }
+        delay(30)
         focusRequester.requestFocus()
         onShowKeyboard()
     }
@@ -277,6 +309,8 @@ fun SearchRoute(
                     outcome = current,
                     // v1.2.2: 세로 버튼 줄에 마지막 결과 카드가 가리지 않도록 그 높이만큼 아래 여백을 둡니다.
                     bottomInset = railInsetDp,
+                    // v1.2.5: 연락처 전화·문자·카톡 버튼이 세로 버튼 줄과 겹치지 않게 오른쪽을 비웁니다.
+                    endInsetDp = if (railSpecs.isEmpty()) 12 else SearchButtons.RESULT_END_INSET_DP,
                     onOpen = { openHit(it) },
                     onCall = { callHit(it) },
                     onSms = { smsHit(it) },
@@ -410,10 +444,10 @@ private class SearchButtonSpec(
     val onClick: () -> Unit = {}
 )
 
-/** 버튼 지름 · 간격 · 오른쪽 여백(v1.2.3: 10개까지 들어가게 34dp · 6dp). */
-private const val BUTTON_SIZE_DP = 34
+/** 버튼 지름 · 간격 · 오른쪽 여백(v1.2.3: 10개까지 들어가게 34dp · 6dp). 화면 폭 계산은 [SearchButtons]와 같은 값을 씁니다. */
+private const val BUTTON_SIZE_DP = SearchButtons.RAIL_BUTTON_SIZE_DP
 private const val RAIL_GAP_DP = 6
-private const val RAIL_END_DP = 8
+private const val RAIL_END_DP = SearchButtons.RAIL_END_DP
 
 /** v1.2.4: 설정에서 넣은 빈 공간 하나의 높이. */
 private const val SPACER_HEIGHT_DP = 22
@@ -439,6 +473,7 @@ private fun ResultList(
     modifier: Modifier = Modifier,
     outcome: SearchOutcome,
     bottomInset: Int = 0,
+    endInsetDp: Int = 12,
     onOpen: (Hit) -> Unit,
     onCall: (Hit) -> Unit,
     onSms: (Hit) -> Unit,
@@ -448,7 +483,7 @@ private fun ResultList(
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp + bottomInset.dp)
+        contentPadding = PaddingValues(start = 12.dp, end = endInsetDp.dp, top = 8.dp, bottom = 6.dp + bottomInset.dp)
     ) {
         if (outcome.sections.isEmpty()) {
             item {
@@ -486,9 +521,7 @@ private fun ResultList(
                     onClick = { onOpen(hit) },
                     onCall = if (phoneActions) ({ onCall(hit) }) else null,
                     onSms = if (phoneActions) ({ onSms(hit) }) else null,
-                    onKakao = if (kakaoAction) ({ onKakao(hit) }) else null,
-                    // v1.1.5: 번호가 없는 연락처는 전화·문자 버튼 없이 "열기"(연락처 상세)만 노출합니다.
-                    showOpenIcon = !phoneActions
+                    onKakao = if (kakaoAction) ({ onKakao(hit) }) else null
                 )
             }
             if (section.total > section.hits.size) {
@@ -561,8 +594,7 @@ private fun AllResultsSheet(
                         onClick = { onOpen(hit) },
                         onCall = if (phoneActions) ({ onCall(hit) }) else null,
                         onSms = if (phoneActions) ({ onSms(hit) }) else null,
-                        onKakao = if (kakaoAction) ({ onKakao(hit) }) else null,
-                        showOpenIcon = !phoneActions
+                        onKakao = if (kakaoAction) ({ onKakao(hit) }) else null
                     )
                 }
             }

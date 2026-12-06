@@ -48,6 +48,24 @@ object SearchButtons {
      */
     const val COLLAPSED_VISIBLE = 10
 
+    /** 레일 버튼 하나의 지름(dp). v1.2.3부터 10개까지 쌓을 수 있게 34dp. */
+    const val RAIL_BUTTON_SIZE_DP = 34
+
+    /** 레일의 오른쪽 여백(dp). */
+    const val RAIL_END_DP = 8
+
+    /** v1.2.5: 결과 카드와 레일 사이에 두는 여유(dp). */
+    const val RAIL_CLEARANCE_DP = 10
+
+    /**
+     * v1.2.5: 레일이 떠 있는 검색 화면에서 결과 카드가 비워 둘 오른쪽 폭(dp).
+     * = 버튼 34dp + 오른쪽 여백 8dp + 여유 10dp = 52dp.
+     *
+     * 이만큼 비워 두어야 연락처 결과의 전화·문자·카톡 버튼이 세로 아이콘 밑에 깔리지 않고
+     * 왼쪽으로 당겨져 눌리기 편합니다.
+     */
+    const val RESULT_END_INSET_DP = RAIL_BUTTON_SIZE_DP + RAIL_END_DP + RAIL_CLEARANCE_DP
+
     /** 설정에서 켜 둔 고정 버튼 id를 [ALL] 순서대로 돌려줍니다. */
     fun active(
         google: Boolean,
