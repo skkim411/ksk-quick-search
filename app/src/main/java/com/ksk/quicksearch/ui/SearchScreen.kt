@@ -469,7 +469,7 @@ private fun buttonRailHeightDp(specs: List<SearchButtonSpec>, expanded: Boolean)
 }
 
 @Composable
-private fun ResultList(
+internal fun ResultList(
     modifier: Modifier = Modifier,
     outcome: SearchOutcome,
     bottomInset: Int = 0,
@@ -482,7 +482,7 @@ private fun ResultList(
 ) {
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
         contentPadding = PaddingValues(start = 12.dp, end = endInsetDp.dp, top = 8.dp, bottom = 6.dp + bottomInset.dp)
     ) {
         if (outcome.sections.isEmpty()) {
@@ -510,13 +510,14 @@ private fun ResultList(
 
         // v1.2.1: 기기 색인 섹션만 그립니다(네이버 목록 섹션은 버튼으로 바뀌어 없어졌습니다).
         // v1.2.6: 1번째 섹션은 구분선 없이, 2번째 섹션부터 소제목 위에 구분선을 그립니다.
-        outcome.sections.forEachIndexed { index, section ->
+        // v1.2.7: 첫 번째 섹션을 포함한 모든 섹션 머리글에 전체 너비 구분선을 그립니다.
+        outcome.sections.forEach { section ->
             item(key = "header-" + section.kind) {
                 SectionHeader(
                     title = section.title,
                     total = section.total,
                     kind = section.kind,
-                    showTopLine = index > 0
+                    showTopLine = true
                 )
             }
             items(items = section.hits, key = { hit -> section.kind + "-" + hit.id }) { hit ->
@@ -588,7 +589,7 @@ private fun AllResultsSheet(
             Spacer(Modifier.height(8.dp))
             LazyColumn(
                 modifier = Modifier.heightIn(max = 460.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
                 contentPadding = PaddingValues(bottom = 16.dp)
             ) {
                 items(items = hits, key = { hit -> "sheet-" + hit.id }) { hit ->

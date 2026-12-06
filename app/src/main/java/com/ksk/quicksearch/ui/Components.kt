@@ -26,9 +26,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -191,67 +188,57 @@ fun SearchField(
 }
 
 /**
- * v1.2.6: 소제목 아이콘 벡터는 24dp 도화지 안에 2~5dp 여백을 두고 그려져 있어, 선을 아이콘 칸 끝에
- * 맞추면 실제 그림과 3~5dp 떨어져 보입니다. 그 여백만큼 선을 아이콘 쪽으로 더 그어 **그림 끝선에 0px** 로
- * 닿게 합니다(그리는 위치만 넓힐 뿐 레이아웃은 그대로).
+ * 소제목 머리글.
+ *
+ * v1.2.7: **모든 소제목**(첫 번째 포함) 위에 **좌측 맨 앞부터 우측 끝까지** 가로 1dp 구분선을 긋고,
+ * 그 선에서 2dp(약 5~6px) 아래에 아이콘·소제목·건수를 놓습니다.
+ * v1.2.6 의 drawBehind 오프셋 방식은 없애고, 위에서부터 `선(전체 너비) → Spacer(2.dp) → 아이콘 + 소제목 줄`
+ * 순서로 세로로 쌓았습니다.
  */
-private val HeaderLineIconOverlap = 5.dp
-
 @Composable
 fun SectionHeader(
     title: String,
     total: Int,
     kind: String? = null,
-    showTopLine: Boolean = false
+    showTopLine: Boolean = true
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 10.dp, bottom = 5.dp, start = 4.dp),
-        // v1.2.6: 구분선(1dp)이 아이콘 위쪽 끝선과 같은 높이에서 시작하도록 위쪽 정렬합니다.
-        verticalAlignment = Alignment.Top
+            .padding(top = 10.dp, bottom = 5.dp)
     ) {
-        if (kind != null) {
-            Icon(
-                painter = painterResource(id = kindIcon(kind)),
-                contentDescription = Kind.label(kind),
-                tint = AccentColor,
-                // v1.2.6: 소제목 아이콘을 13dp → 20dp 로 키웠습니다.
-                modifier = Modifier.size(20.dp)
+        if (showTopLine) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(AccentColor)
             )
-        } else {
-            Text("•", style = MaterialTheme.typography.titleMedium, color = AccentColor)
+            Spacer(Modifier.height(2.dp))
         }
-        // v1.2.6: 아이콘 바로 오른쪽(0dp 간격)에서 시작하는 칸. 맨 위에 구분선을 두고 그 아래에
-        // 소제목·건수를 놓아, 선의 시작점이 아이콘 오른쪽 위 끝선에 0px 로 닿습니다.
-        Column(Modifier.weight(1f)) {
-            if (showTopLine) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .drawBehind {
-                            val overlap = HeaderLineIconOverlap.toPx()
-                            drawRect(
-                                color = AccentColor,
-                                topLeft = Offset(-overlap, 0f),
-                                size = Size(size.width + overlap, size.height)
-                            )
-                        }
+        Row(
+            modifier = Modifier.padding(start = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (kind != null) {
+                Icon(
+                    painter = painterResource(id = kindIcon(kind)),
+                    contentDescription = Kind.label(kind),
+                    tint = AccentColor,
+                    // v1.2.6: 소제목 아이콘을 13dp → 20dp 로 키웠습니다.
+                    modifier = Modifier.size(20.dp)
                 )
+            } else {
+                Text("•", style = MaterialTheme.typography.titleMedium, color = AccentColor)
             }
-            Row(
-                modifier = Modifier.padding(start = 6.dp, top = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(title, style = MaterialTheme.typography.labelLarge, color = AccentColor)
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    "${Formatters.count(total)}건",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSub
-                )
-            }
+            Spacer(Modifier.width(6.dp))
+            Text(title, style = MaterialTheme.typography.labelLarge, color = AccentColor)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "${Formatters.count(total)}건",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSub
+            )
         }
     }
 }
@@ -314,7 +301,7 @@ fun HitCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() }
-            .padding(horizontal = 11.dp, vertical = 9.dp),
+            .padding(horizontal = 11.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         KindMark(hit.kind)
