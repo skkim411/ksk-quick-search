@@ -347,10 +347,15 @@ private fun SearchButtonRail(
     if (specs.isEmpty()) return
 
     val shown = SearchButtons.visibleCount(specs.size, expanded)
+    val scroll = rememberScrollState()
+    // 화면에 다 들어가지 않을 때는 검색창에 가까운(아래) 버튼이 먼저 보이도록 맨 아래로 내려 둡니다.
+    LaunchedEffect(specs.size, expanded) {
+        if (scroll.maxValue > 0) scroll.scrollTo(scroll.maxValue)
+    }
     Column(
         modifier = modifier
             .padding(end = RAIL_END_DP.dp)
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(scroll),
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(RAIL_GAP_DP.dp)
     ) {
