@@ -1,16 +1,18 @@
 package com.ksk.quicksearch.core
 
 /**
- * v1.2.2: 검색창 위 오른쪽에 세로로 쌓이는 원형 라인 버튼들의 **구성 규칙**.
+ * v1.2.3: 검색창 위 오른쪽에 세로로 쌓이는 원형 라인 버튼들의 **구성 규칙**.
  *
  * 화면(SearchScreen)은 이 규칙만 보고 무엇을 몇 개 그릴지 정합니다.
  * 안드로이드 API를 쓰지 않으므로 `testDebugUnitTest`에서 그대로 검증합니다.
  *
- *  - 켜 둔 버튼은 [ALL] 순서대로 위에서 아래로 쌓입니다(구글 → 지도 → 증권 → 쇼핑 → …).
- *  - 4개 이하면 전부 보이고, 5개 이상이면 접힌 상태에서 위 4개만 보이며 그 아래에 `···` 버튼이 붙습니다.
+ *  - 켜 둔 버튼은 [ALL] 순서대로 위에서 아래로 쌓입니다(구글 → 지도 → 증권 → 쇼핑 → 여울 → 솔이 → 감지된 앱…).
+ *  - 10개 이하면 전부 보이고, 11개 이상이면 접힌 상태에서 위 10개만 보이며 그 아래에 `···` 버튼이 붙습니다.
  *  - `···`를 누르면 [expanded]가 켜져 나머지가 펼쳐지고, 다시 누르면 접힙니다.
+ *  - v1.2.3부터는 설정에서 켠 '검색 가능 앱'이 고정 버튼 뒤에 붙습니다([rail]).
+ *    그 버튼의 id는 `app:<패키지명>` 모양입니다([appId] · [packageOf]).
  *
- * 새 외부 검색 버튼을 붙일 때는 [ALL]에 id를 하나 더 넣고, 화면 쪽 `searchButtonSpec`에
+ * 새 외부 검색 버튼을 붙일 때는 [ALL]에 id를 하나 더 넣고, 화면 쪽 `railSpecs`에
  * 아이콘·색만 적으면 이 확장 규칙에 그대로 얹힙니다. (켜고 끄는 토글은 Prefs에 키를 하나 더 둡니다.)
  */
 object SearchButtons {
@@ -19,28 +21,76 @@ object SearchButtons {
     const val MAP = "map"
     const val STOCK = "stock"
     const val SHOP = "shop"
+    const val PICKLE = "pickle"
+    const val SECURE_FOLDER = "securefolder"
+
+    /** 감지된 앱 버튼 id의 앞머리. 뒤에 패키지명이 붙습니다. */
+    const val APP_PREFIX = "app:"
 
     /** 버튼이 놓이는 순서(위 → 아래). 추가 버튼은 여기 뒤에 붙입니다. */
-    val ALL: List<String> = listOf(GOOGLE, MAP, STOCK, SHOP)
+    val ALL: List<String> = listOf(GOOGLE, MAP, STOCK, SHOP, PICKLE, SECURE_FOLDER)
 
-    /** 접힌 상태에서 보이는 버튼 수. 이보다 많으면 `···` 버튼이 생깁니다. */
-    const val COLLAPSED_VISIBLE = 4
+    /**
+     * 접힌 상태에서 보이는 버튼 수(v1.2.3: 4 → 10).
+     * 10개까지는 `···` 없이 우측 레일에 전부 바로 보입니다.
+     */
+    const val COLLAPSED_VISIBLE = 10
 
-    /** 설정에서 켜 둔 버튼 id를 [ALL] 순서대로 돌려줍니다. */
-    fun active(google: Boolean, map: Boolean, stock: Boolean, shop: Boolean): List<String> {
+    /** 설정에서 켜 둔 고정 버튼 id를 [ALL] 순서대로 돌려줍니다. */
+    fun active(
+        google: Boolean,
+        map: Boolean,
+        stock: Boolean,
+        shop: Boolean,
+        pickle: Boolean = false,
+        secureFolder: Boolean = false
+    ): List<String> {
         val enabled = mapOf(
             GOOGLE to google,
             MAP to map,
             STOCK to stock,
-            SHOP to shop
+            SHOP to shop,
+            PICKLE to pickle,
+            SECURE_FOLDER to secureFolder
         )
         return ALL.filter { enabled[it] == true }
     }
 
-    /** `···` 버튼이 필요한가(= 활성 버튼이 5개 이상인가). */
+    /** 패키지명 → 레일 버튼 id. */
+    fun appId(packageName: String): String = APP_PREFIX + packageName.trim()
+
+    /** 레일 버튼 id → 패키지명. `app:` 로 시작하지 않으면 null. */
+    fun packageOf(id: String): String? {
+        if (!id.startsWith(APP_PREFIX)) return null
+        val pkg = id.removePrefix(APP_PREFIX).trim()
+        return pkg.ifEmpty { null }
+    }
+
+    /**
+     * 화면에 그릴 전체 버튼 id 목록 = 고정 버튼([fixed]) + 감지된 앱 버튼([appPackages]).
+     * 빈 패키지와 중복은 버리고, 들어온 순서를 그대로 지킵니다.
+     */
+    fun rail(fixed: List<String>, appPackages: List<String>): List<String> {
+        val out = ArrayList<String>(fixed.size + appPackages.size)
+        val seen = HashSet<String>(fixed.size + appPackages.size)
+        for (id in fixed) {
+            val trimmed = id.trim()
+            if (trimmed.isEmpty()) continue
+            if (seen.add(trimmed)) out.add(trimmed)
+        }
+        for (packageName in appPackages) {
+            val pkg = packageName.trim()
+            if (pkg.isEmpty()) continue
+            val id = appId(pkg)
+            if (seen.add(id)) out.add(id)
+        }
+        return out
+    }
+
+    /** `···` 버튼이 필요한가(= 활성 버튼이 [COLLAPSED_VISIBLE]개를 넘는가). */
     fun showsMore(total: Int): Boolean = total > COLLAPSED_VISIBLE
 
-    /** 지금 보여 줄 버튼 수. 4개 이하이거나 펼친 상태면 전부입니다. */
+    /** 지금 보여 줄 버튼 수. 10개 이하이거나 펼친 상태면 전부입니다. */
     fun visibleCount(total: Int, expanded: Boolean): Int {
         val count = total.coerceAtLeast(0)
         if (!showsMore(count)) return count

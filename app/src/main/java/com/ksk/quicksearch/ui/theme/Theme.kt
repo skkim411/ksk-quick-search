@@ -22,6 +22,11 @@ val KakaoColor = Color(0xFFFEE500)
 /** v1.2.2: 검색창 위 세로 버튼 — 네이버 초록(지도·증권·쇼핑). 구글은 앱 포인트 색(#D84315)을 씁니다. */
 val NaverGreen = Color(0xFF03C75A)
 
+/** v1.2.3: 우측 레일 — 여울(메인 Pickle) 청록, 솔이(보안폴더) 보라, 감지된 검색 앱 파랑. */
+val YeoulCyan = Color(0xFF00BCD4)
+val SoliPurple = Color(0xFFAB47BC)
+val AppLinkBlue = Color(0xFF64B5F6)
+
 private val KskColorScheme = darkColorScheme(
     primary = AccentColor,
     onPrimary = Color.White,

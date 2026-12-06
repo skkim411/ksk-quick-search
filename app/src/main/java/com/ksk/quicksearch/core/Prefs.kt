@@ -25,7 +25,13 @@ data class AppSettings(
     val googleBarEnabled: Boolean = true,
     val mapBarEnabled: Boolean = true,
     val stockBarEnabled: Boolean = true,
-    val shopBarEnabled: Boolean = true
+    val shopBarEnabled: Boolean = true,
+    /** v1.2.3: 여울(메인 Pickle) 바로 실행 버튼. */
+    val pickleBarEnabled: Boolean = true,
+    /** v1.2.3: 솔이(보안폴더) 바로 실행 버튼. */
+    val secureFolderBarEnabled: Boolean = true,
+    /** v1.2.3: 설정에서 켠 '검색 가능 앱' 버튼(켠 순서대로 레일에 붙습니다). */
+    val searchApps: List<SearchableAppScanner.App> = emptyList()
 ) {
     val hasDriveCredentials: Boolean
         get() = driveAccessToken.isNotBlank() ||
@@ -50,6 +56,13 @@ object Prefs {
     private val BAR_STOCK_ON = booleanPreferencesKey("naver_stock_enabled")
     private val BAR_SHOP_ON = booleanPreferencesKey("naver_shop_enabled")
 
+    // v1.2.3: 여울 · 솔이 바로 실행 버튼
+    private val BAR_PICKLE_ON = booleanPreferencesKey("bar_pickle_enabled")
+    private val BAR_SECURE_FOLDER_ON = booleanPreferencesKey("bar_securefolder_enabled")
+
+    /** v1.2.3: 켜 둔 '검색 가능 앱'. `패키지\t방식\t딥링크\t이름` 줄을 줄바꿈으로 잇습니다. */
+    private val SEARCH_APPS = stringPreferencesKey("search_apps_enabled")
+
     suspend fun settings(context: Context): AppSettings {
         val prefs = context.kskStore.data.first()
         return AppSettings(
@@ -63,7 +76,10 @@ object Prefs {
             googleBarEnabled = prefs[BAR_GOOGLE_ON] ?: true,
             mapBarEnabled = prefs[BAR_MAP_ON] ?: true,
             stockBarEnabled = prefs[BAR_STOCK_ON] ?: true,
-            shopBarEnabled = prefs[BAR_SHOP_ON] ?: true
+            shopBarEnabled = prefs[BAR_SHOP_ON] ?: true,
+            pickleBarEnabled = prefs[BAR_PICKLE_ON] ?: true,
+            secureFolderBarEnabled = prefs[BAR_SECURE_FOLDER_ON] ?: true,
+            searchApps = parseSearchApps(prefs[SEARCH_APPS].orEmpty())
         )
     }
 
@@ -79,7 +95,10 @@ object Prefs {
             prefs[BAR_MAP_ON] = settings.mapBarEnabled
             prefs[BAR_STOCK_ON] = settings.stockBarEnabled
             prefs[BAR_SHOP_ON] = settings.shopBarEnabled
-            // 앱 단축어는 설정 화면의 전용 함수로만 바꾸므로, 다른 항목 저장 때 덮어쓰지 않습니다.
+            prefs[BAR_PICKLE_ON] = settings.pickleBarEnabled
+            prefs[BAR_SECURE_FOLDER_ON] = settings.secureFolderBarEnabled
+            // 앱 단축어 · 검색 가능 앱은 설정 화면의 전용 함수로만 바꾸므로,
+            // 다른 항목 저장 때 덮어쓰지 않습니다.
         }
     }
 
@@ -94,9 +113,75 @@ object Prefs {
                 "map" -> prefs[BAR_MAP_ON] = enabled
                 "stock" -> prefs[BAR_STOCK_ON] = enabled
                 "shop" -> prefs[BAR_SHOP_ON] = enabled
+                SearchButtons.PICKLE -> prefs[BAR_PICKLE_ON] = enabled
+                SearchButtons.SECURE_FOLDER -> prefs[BAR_SECURE_FOLDER_ON] = enabled
             }
         }
     }
+
+    // ---------------------------------------------------------------- 검색 가능 앱 (v1.2.3)
+
+    /** 켜 둔 앱 버튼 목록을 읽습니다(켠 순서 유지). */
+    suspend fun searchApps(context: Context): List<SearchableAppScanner.App> {
+        val prefs = context.kskStore.data.first()
+        return parseSearchApps(prefs[SEARCH_APPS].orEmpty())
+    }
+
+    /**
+     * 앱 버튼 하나를 켜거나 끄고, 바뀐 전체 목록을 돌려줍니다.
+     * 켜면 목록 맨 뒤에 붙어 레일에서도 그 순서대로 놓입니다.
+     */
+    suspend fun setSearchAppEnabled(
+        context: Context,
+        app: SearchableAppScanner.App,
+        enabled: Boolean
+    ): List<SearchableAppScanner.App> {
+        var updated: List<SearchableAppScanner.App> = emptyList()
+        context.kskStore.edit { prefs ->
+            val current = parseSearchApps(prefs[SEARCH_APPS].orEmpty()).toMutableList()
+            current.removeAll { it.packageName == app.packageName }
+            if (enabled) current.add(app.copy(label = sanitizeField(app.label)))
+            prefs[SEARCH_APPS] = formatSearchApps(current)
+            updated = current
+        }
+        return updated
+    }
+
+    /** `패키지\t방식\t딥링크\t이름` 줄 목록을 앱 목록으로. 깨진 줄은 건너뜁니다. */
+    fun parseSearchApps(raw: String): List<SearchableAppScanner.App> {
+        if (raw.isEmpty()) return emptyList()
+        val out = ArrayList<SearchableAppScanner.App>()
+        val seen = HashSet<String>()
+        for (line in raw.split('\n')) {
+            if (line.isBlank()) continue
+            val parts = line.split('\t')
+            if (parts.size < 2) continue
+            val pkg = parts[0].trim()
+            val mode = parts[1].trim()
+            if (pkg.isEmpty() || mode.isEmpty()) continue
+            if (!seen.add(pkg)) continue
+            val deepLink = parts.getOrNull(2)?.trim().orEmpty()
+            val label = parts.getOrNull(3)?.trim().orEmpty().ifEmpty { pkg }
+            out.add(SearchableAppScanner.App(label, pkg, mode, deepLink))
+        }
+        return out
+    }
+
+    /** 앱 목록을 저장 형식으로. 들어온 순서를 그대로 지킵니다. */
+    fun formatSearchApps(apps: List<SearchableAppScanner.App>): String =
+        apps.filter { it.packageName.isNotBlank() && it.mode.isNotBlank() }
+            .joinToString("\n") { app ->
+                listOf(
+                    sanitizeField(app.packageName),
+                    sanitizeField(app.mode),
+                    sanitizeField(app.deepLink),
+                    sanitizeField(app.label)
+                ).joinToString("\t")
+            }
+
+    /** 저장 형식(탭·줄바꿈)을 깨는 글자는 공백으로 바꿉니다. */
+    fun sanitizeField(value: String): String =
+        value.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim()
 
     // ---------------------------------------------------------------- 앱 단축어 (v1.1.5)
 

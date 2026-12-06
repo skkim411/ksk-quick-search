@@ -1,6 +1,7 @@
 package com.ksk.quicksearch.core
 
 import android.content.ActivityNotFoundException
+import android.app.SearchManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -10,6 +11,7 @@ import android.provider.ContactsContract
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import com.ksk.quicksearch.index.AppIndexer
 import java.io.File
 
 object Openers {
@@ -81,6 +83,95 @@ object Openers {
     fun url(context: Context, link: String): Boolean {
         if (link.isBlank()) return false
         return start(context, Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+    }
+
+    /**
+     * v1.2.3: 여울(메인 Pickle) 바로 열기.
+     * 설치 앱 중 라벨이 `Pickle` 인 앱을 찾아([PickleApps.findPackage]) 런처 인텐트로 엽니다.
+     * 라벨은 기기 언어·버전에 따라 달라질 수 있어 이름 → 패키지명 순서로 찾습니다.
+     */
+    fun launchPickle(context: Context): Boolean {
+        val packageName = PickleApps.findPackage(
+            AppIndexer.installedApps(context),
+            selfPackage = context.packageName
+        )
+        if (packageName.isNullOrBlank()) {
+            toast(context, "Pickle 앱을 찾지 못했습니다")
+            return false
+        }
+        return app(context, packageName)
+    }
+
+    /**
+     * v1.2.3: 솔이(보안폴더) 바로 열기.
+     *
+     * 삼성 녹스(Knox) 보안폴더는 격리된 프로필이라 바깥 프로필에서 내부 Pickle 앱의 액티비티를
+     * 직접 부를 수 없습니다. 그래서 보안폴더 앱(`com.samsung.knox.securefolder`) 자체를 엽니다.
+     * 열린 보안폴더 안에서 피클 아이콘을 한 번 더 누르면 됩니다.
+     */
+    fun launchSecureFolder(context: Context): Boolean {
+        val launcher = try {
+            context.packageManager.getLaunchIntentForPackage(PickleApps.SECURE_FOLDER_PACKAGE)
+        } catch (t: Throwable) {
+            null
+        }
+        if (launcher == null) {
+            toast(context, "보안폴더를 찾지 못했습니다(삼성 기기에서만 열립니다)")
+            return false
+        }
+        return start(context, launcher)
+    }
+
+    /**
+     * v1.2.3: 감지된 '검색 가능 앱' 버튼을 눌렀을 때 — 검색어를 그 앱의 검색 화면으로 넘깁니다.
+     *
+     *  ① `ACTION_SEARCH` / `ACTION_WEB_SEARCH`: `SearchManager.QUERY` 에 검색어를 담아 그 앱에만 보냅니다.
+     *  ② 딥링크: 템플릿 `%s` 자리에 검색어를 넣어 엽니다. 검색어를 받지 않는 앱(당근·인스타그램·네이버)은
+     *     검색어를 클립보드에 복사해 두고 앱만 열어, 붙여넣기로 바로 찾을 수 있게 합니다.
+     *  어느 방식이든 앱이 받지 않으면 그 앱의 런처 화면으로 넘어갑니다.
+     */
+    fun openSearchApp(context: Context, app: SearchableAppScanner.App, query: String): Boolean {
+        val text = query.trim()
+        val pkg = app.packageName.trim()
+        if (pkg.isEmpty()) return false
+        if (text.isEmpty()) {
+            toast(context, "검색어가 없습니다")
+            return false
+        }
+        when (app.mode) {
+            SearchableAppScanner.Mode.ACTION_SEARCH -> {
+                val intent = Intent(Intent.ACTION_SEARCH)
+                    .setPackage(pkg)
+                    .putExtra(SearchManager.QUERY, text)
+                if (tryStart(context, intent)) return true
+            }
+            SearchableAppScanner.Mode.ACTION_WEB_SEARCH -> {
+                val intent = Intent(Intent.ACTION_WEB_SEARCH)
+                    .setPackage(pkg)
+                    .putExtra(SearchManager.QUERY, text)
+                if (tryStart(context, intent)) return true
+            }
+            else -> {
+                val uri = SearchableAppScanner.searchUri(app.deepLink, text)
+                if (uri != null && tryStart(context, Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(pkg))) {
+                    return true
+                }
+                // 검색어를 받지 않는 딥링크: 복사해 두고 앱만 엽니다.
+                copyToClipboard(context, text)
+                if (app.deepLink.isNotBlank() &&
+                    tryStart(context, Intent(Intent.ACTION_VIEW, Uri.parse(app.deepLink)).setPackage(pkg))
+                ) {
+                    toast(context, "'$text' 복사됨 · 앱에서 붙여넣으세요")
+                    return true
+                }
+            }
+        }
+        if (app(context, pkg)) {
+            toast(context, "'" + app.label + "' 에서 직접 검색해 주세요")
+            return true
+        }
+        toast(context, app.label + " 을(를) 열 수 없습니다")
+        return false
     }
 
     /**

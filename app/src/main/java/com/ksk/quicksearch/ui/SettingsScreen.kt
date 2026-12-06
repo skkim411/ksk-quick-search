@@ -46,6 +46,8 @@ import com.ksk.quicksearch.core.Formatters
 import com.ksk.quicksearch.core.Kind
 import com.ksk.quicksearch.core.Permissions
 import com.ksk.quicksearch.core.Prefs
+import com.ksk.quicksearch.core.SearchButtons
+import com.ksk.quicksearch.core.SearchableAppScanner
 import com.ksk.quicksearch.data.IndexStat
 import com.ksk.quicksearch.data.SearchDatabase
 import com.ksk.quicksearch.data.SyncResult
@@ -88,6 +90,16 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
     var mapBar by remember { mutableStateOf(true) }
     var stockBar by remember { mutableStateOf(true) }
     var shopBar by remember { mutableStateOf(true) }
+
+    // v1.2.3: 여울(메인 Pickle) · 솔이(보안폴더) 바로 실행 버튼 토글
+    var pickleBar by remember { mutableStateOf(true) }
+    var secureFolderBar by remember { mutableStateOf(true) }
+
+    // v1.2.3: 기기에서 감지한 '검색 가능 앱'과 그중 켜 둔 앱
+    var detectedApps by remember { mutableStateOf<List<SearchableAppScanner.App>>(emptyList()) }
+    var enabledApps by remember { mutableStateOf<List<SearchableAppScanner.App>>(emptyList()) }
+    var appsScanned by remember { mutableStateOf(false) }
+    var scanning by remember { mutableStateOf(false) }
 
     // v1.1.5: 앱 단축어 (설치 앱 목록 · 단축어 맵 · 선택한 앱 · 입력 중인 단축어)
     var installedApps by remember { mutableStateOf<List<AppIndexer.InstalledApp>>(emptyList()) }
@@ -155,8 +167,11 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                 mapBar = loaded.mapBarEnabled
                 stockBar = loaded.stockBarEnabled
                 shopBar = loaded.shopBarEnabled
+                pickleBar = loaded.pickleBarEnabled
+                secureFolderBar = loaded.secureFolderBarEnabled
                 loadedOnce = true
             }
+            enabledApps = loaded.searchApps
             stats = withContext(Dispatchers.IO) { database.stats() }
             engineName = withContext(Dispatchers.IO) { database.engine().uppercase() }
             allFiles = Permissions.hasAllFilesAccess(context)
@@ -166,6 +181,12 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
             if (!appsLoaded) {
                 installedApps = withContext(Dispatchers.IO) { AppIndexer.installedApps(context) }
                 appsLoaded = true
+            }
+            if (!appsScanned) {
+                scanning = true
+                detectedApps = withContext(Dispatchers.IO) { SearchableAppScanner.scan(context) }
+                appsScanned = true
+                scanning = false
             }
         }
     }
@@ -180,7 +201,9 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
         googleBarEnabled = googleBar,
         mapBarEnabled = mapBar,
         stockBarEnabled = stockBar,
-        shopBarEnabled = shopBar
+        shopBarEnabled = shopBar,
+        pickleBarEnabled = pickleBar,
+        secureFolderBarEnabled = secureFolderBar
     )
 
     /** v1.2.1: 버튼 토글은 누르는 즉시 저장해 검색 화면에 바로 반영합니다. */
@@ -190,8 +213,22 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
             "map" -> mapBar = enabled
             "stock" -> stockBar = enabled
             "shop" -> shopBar = enabled
+            SearchButtons.PICKLE -> pickleBar = enabled
+            SearchButtons.SECURE_FOLDER -> secureFolderBar = enabled
         }
         scope.launch { Prefs.setBarToggle(context, key, enabled) }
+    }
+
+    /** v1.2.3: 검색 가능 앱 버튼을 켜고 끄면 바로 저장해 검색 화면 레일에 반영합니다. */
+    fun toggleSearchApp(app: SearchableAppScanner.App, enabled: Boolean) {
+        scope.launch {
+            enabledApps = Prefs.setSearchAppEnabled(context, app, enabled)
+            message = if (enabled) {
+                app.label + " 버튼을 검색창 위 줄에 더했습니다"
+            } else {
+                app.label + " 버튼을 뺐습니다"
+            }
+        }
     }
 
     fun sync(kind: String) {
@@ -569,7 +606,7 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                     Text(
                         "검색창 바로 위 오른쪽 끝에 세로로 쌓이는 원형 라인 버튼입니다. 검색어를 넣고 누르면 구글 · 네이버 지도 · 네이버 증권 · 네이버 쇼핑으로 넘깁니다. " +
                             "모든 버튼이 배경 없이 외곽선과 아이콘만 포인트 색으로 그리고, 검색어가 비어 있으면 \"검색어가 없습니다\" 안내만 띄웁니다. " +
-                            "켠 버튼이 5개를 넘으면 위 4개 아래 ··· 버튼으로 나머지를 펼쳐 볼 수 있습니다.",
+                            "v1.2.3부터는 10개까지 ··· 없이 우측 줄에 그대로 보이고, 10개를 넘으면 위 10개 아래 ··· 버튼으로 나머지를 펼쳐 볼 수 있습니다.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSub
                     )
@@ -593,8 +630,109 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                         detail = "네이버 앱에서 상품 검색",
                         checked = shopBar
                     ) { toggleBar("shop", it) }
+                    // v1.2.3: Pickle 바로 실행 버튼 2개
+                    ToggleRow(
+                        title = "여울 (메인 Pickle)",
+                        detail = "라벨이 Pickle 인 앱을 찾아 바로 실행 · 청록 여",
+                        checked = pickleBar
+                    ) { toggleBar(SearchButtons.PICKLE, it) }
+                    ToggleRow(
+                        title = "솔이 (보안폴더)",
+                        detail = "보안폴더를 바로 열기 · 보라 솔",
+                        checked = secureFolderBar
+                    ) { toggleBar(SearchButtons.SECURE_FOLDER, it) }
                     Text(
-                        "앱이 없으면 같은 내용을 기본 브라우저로 엽니다. 끈 버튼은 검색창 위 줄에서 바로 사라집니다.",
+                        "앱이 없으면 같은 내용을 기본 브라우저로 엽니다. 보안폴더는 삼성 녹스 격리 구조상 바깥에서 내부 피클 앱을 직접 실행할 수 없어, 보안폴더 자체를 열도록 연결했습니다. " +
+                            "끈 버튼은 검색창 위 줄에서 바로 사라집니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSub
+                    )
+                }
+            }
+
+            // v1.2.3: 설치 앱 중 '검색 바로가기'를 받아 주는 앱을 찾아 스위치로 보여 줍니다.
+            item {
+                SettingCard("감지된 검색 가능 앱") {
+                    Text(
+                        "기기에 설치된 앱 중 검색어를 넘겨받을 수 있는 앱을 자동으로 찾았습니다. 스위치를 켜면 검색창 위 오른쪽 줄에 그 앱의 원형 버튼(첫 글자)이 생기고, " +
+                            "검색어를 넣고 누르면 앱 안 검색 화면이 바로 열립니다. 크롬 · 네이버 지도 · 네이버(증권·쇼핑)는 위 고정 버튼과 겹쳐 제외했습니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSub
+                    )
+                    when {
+                        scanning -> Text(
+                            "설치 앱을 살펴보는 중…",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSub
+                        )
+                        detectedApps.isEmpty() -> Text(
+                            "검색어를 넘겨받는 앱을 찾지 못했습니다. 아래 '다시 감지'를 눌러 보세요.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSub
+                        )
+                        else -> Text(
+                            "감지 " + Formatters.count(detectedApps.size) + "개 · 켬 " +
+                                Formatters.count(enabledApps.size) + "개",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AccentColor
+                        )
+                    }
+                    detectedApps.forEach { app ->
+                        val on = enabledApps.any { it.packageName == app.packageName }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(ChipColor, MaterialTheme.shapes.small)
+                                .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        app.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = TextMain,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    ModeBadge(app.modeLabel)
+                                }
+                                Text(
+                                    app.packageName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSub,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Switch(
+                                checked = on,
+                                onCheckedChange = { toggleSearchApp(app, it) },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = AccentColor,
+                                    uncheckedThumbColor = TextSub,
+                                    uncheckedTrackColor = ChipColor,
+                                    uncheckedBorderColor = TextSub
+                                )
+                            )
+                        }
+                    }
+                    SecondaryButton(
+                        text = if (scanning) "감지 중…" else "다시 감지",
+                        enabled = !scanning
+                    ) {
+                        scope.launch {
+                            scanning = true
+                            detectedApps = withContext(Dispatchers.IO) { SearchableAppScanner.scan(context) }
+                            scanning = false
+                            message = "검색 가능 앱 " + Formatters.count(detectedApps.size) + "개를 찾았습니다"
+                        }
+                    }
+                    Text(
+                        "감지는 이 기기 안에서만 합니다(설치 앱 목록을 읽어 검색 인텐트에 응답하는지 확인). 결과는 기기 밖으로 나가지 않습니다.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSub
                     )
@@ -651,7 +789,7 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                     InfoRow("앱 버전", BuildConfig.VERSION_NAME)
                     InfoRow("검색 엔진", "메모리 색인 · " + engineName)
                     InfoRow("특징", "초성 검색 · 1회 패스 · 1~5ms")
-                    InfoRow("검색 버튼", "구글 · 지도 · 증권 · 쇼핑")
+                    InfoRow("검색 버튼", "구글 · 지도 · 증권 · 쇼핑 · 여울 · 솔이 · 감지 앱")
                     InfoRow("동기화 주기", "6시간마다 (백그라운드)")
                     Text(
                         "검색은 전부 기기 안 색인에서 처리됩니다. 노션·드라이브는 제목과 링크만 받아 로컬에 저장합니다. " +
@@ -696,6 +834,19 @@ private fun ToggleRow(
             )
         )
     }
+}
+
+@Composable
+private fun ModeBadge(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = TextSub,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(BgColor)
+            .padding(horizontal = 7.dp, vertical = 2.dp)
+    )
 }
 
 @Composable

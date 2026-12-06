@@ -36,7 +36,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ksk.quicksearch.R
 import com.ksk.quicksearch.core.Formatters
 import com.ksk.quicksearch.core.Kind
@@ -56,6 +58,8 @@ import com.ksk.quicksearch.ui.theme.TextSub
  *
  * @param iconRes 안쪽에 그릴 아이콘. [dots]가 true면 쓰지 않습니다.
  * @param dots 가운데에 점 3개(`···`)를 그립니다(더보기·접기 버튼).
+ * @param letter 아이콘 대신 그릴 글자(여울 `여`, 솔이 `솔`, 감지된 앱 첫 글자).
+ * @param sizeDp 버튼 지름(v1.2.3: 10개까지 쌓을 수 있게 기본 34dp).
  */
 @Composable
 fun CircleLineButton(
@@ -63,11 +67,13 @@ fun CircleLineButton(
     color: Color,
     onClick: () -> Unit,
     iconRes: Int? = null,
-    dots: Boolean = false
+    dots: Boolean = false,
+    letter: String? = null,
+    sizeDp: Int = 34
 ) {
     Box(
         modifier = Modifier
-            .size(36.dp)
+            .size(sizeDp.dp)
             .clip(CircleShape)
             .border(width = 1.5.dp, color = color, shape = CircleShape)
             .clickable(onClickLabel = label) { onClick() },
@@ -90,6 +96,12 @@ fun CircleLineButton(
                 contentDescription = label,
                 tint = color,
                 modifier = Modifier.size(18.dp)
+            )
+        } else if (!letter.isNullOrBlank()) {
+            Text(
+                text = letter,
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                color = color
             )
         }
     }
