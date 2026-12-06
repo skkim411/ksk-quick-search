@@ -19,6 +19,9 @@ object PickleApps {
     /** 라벨이 이 이름이면 메인 Pickle 앱으로 봅니다(대소문자 무시). */
     const val PICKLE_LABEL = "pickle"
 
+    /** 기기 언어가 한글일 때 앱 이름이 '피클'로 보이는 경우도 같은 앱으로 봅니다. */
+    const val PICKLE_LABEL_KO = "피클"
+
     /** 알려진 Pickle 패키지 후보(라벨을 읽지 못했을 때만 씀). */
     val KNOWN_PACKAGES: List<String> = listOf(
         "com.pickle",
@@ -49,15 +52,16 @@ object PickleApps {
 
     /**
      * 라벨이 Pickle 앱을 얼마나 가리키는지(0이면 아님).
-     * 3 = 정확히 `Pickle`, 2 = `Pickle` 로 시작, 1 = 이름 안에 `pickle` 포함.
+     * 3 = 정확히 `Pickle`(또는 한글 `피클`), 2 = 그 이름으로 시작, 1 = 이름 안에 포함.
      */
     fun labelScore(label: String): Int {
         val value = label.trim().lowercase()
         if (value.isEmpty()) return 0
+        val names = listOf(PICKLE_LABEL, PICKLE_LABEL_KO)
         return when {
-            value == PICKLE_LABEL -> 3
-            value.startsWith(PICKLE_LABEL) -> 2
-            value.contains(PICKLE_LABEL) -> 1
+            names.any { value == it } -> 3
+            names.any { value.startsWith(it) } -> 2
+            names.any { value.contains(it) } -> 1
             else -> 0
         }
     }

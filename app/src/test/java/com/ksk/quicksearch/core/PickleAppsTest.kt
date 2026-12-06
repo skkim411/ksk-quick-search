@@ -77,6 +77,13 @@ class PickleAppsTest {
     }
 
     @Test
+    fun `라벨이 한글로 피클이어도 찾는다`() {
+        assertEquals(3, PickleApps.labelScore("피클"))
+        assertEquals(2, PickleApps.labelScore("피클 - AI 비서"))
+        assertEquals("com.example.mainpickle", PickleApps.findPackage(listOf(app("피클", "com.example.mainpickle"))))
+    }
+
+    @Test
     fun `Pickle 앱이 없으면 null이다`() {
         assertNull(PickleApps.findPackage(listOf(app("카카오톡", "com.kakao.talk"))))
         assertNull(PickleApps.findPackage(emptyList()))
