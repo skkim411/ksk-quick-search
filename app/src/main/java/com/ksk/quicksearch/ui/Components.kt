@@ -26,6 +26,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -187,32 +190,69 @@ fun SearchField(
     }
 }
 
+/**
+ * v1.2.6: 소제목 아이콘 벡터는 24dp 도화지 안에 2~5dp 여백을 두고 그려져 있어, 선을 아이콘 칸 끝에
+ * 맞추면 실제 그림과 3~5dp 떨어져 보입니다. 그 여백만큼 선을 아이콘 쪽으로 더 그어 **그림 끝선에 0px** 로
+ * 닿게 합니다(그리는 위치만 넓힐 뿐 레이아웃은 그대로).
+ */
+private val HeaderLineIconOverlap = 5.dp
+
 @Composable
-fun SectionHeader(title: String, total: Int, kind: String? = null) {
+fun SectionHeader(
+    title: String,
+    total: Int,
+    kind: String? = null,
+    showTopLine: Boolean = false
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 10.dp, bottom = 5.dp, start = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
+        // v1.2.6: 구분선(1dp)이 아이콘 위쪽 끝선과 같은 높이에서 시작하도록 위쪽 정렬합니다.
+        verticalAlignment = Alignment.Top
     ) {
         if (kind != null) {
             Icon(
                 painter = painterResource(id = kindIcon(kind)),
                 contentDescription = Kind.label(kind),
                 tint = AccentColor,
-                modifier = Modifier.size(13.dp)
+                // v1.2.6: 소제목 아이콘을 13dp → 20dp 로 키웠습니다.
+                modifier = Modifier.size(20.dp)
             )
         } else {
             Text("•", style = MaterialTheme.typography.titleMedium, color = AccentColor)
         }
-        Spacer(Modifier.width(5.dp))
-        Text(title, style = MaterialTheme.typography.labelLarge, color = AccentColor)
-        Spacer(Modifier.width(6.dp))
-        Text(
-            "${Formatters.count(total)}건",
-            style = MaterialTheme.typography.labelSmall,
-            color = TextSub
-        )
+        // v1.2.6: 아이콘 바로 오른쪽(0dp 간격)에서 시작하는 칸. 맨 위에 구분선을 두고 그 아래에
+        // 소제목·건수를 놓아, 선의 시작점이 아이콘 오른쪽 위 끝선에 0px 로 닿습니다.
+        Column(Modifier.weight(1f)) {
+            if (showTopLine) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .drawBehind {
+                            val overlap = HeaderLineIconOverlap.toPx()
+                            drawRect(
+                                color = AccentColor,
+                                topLeft = Offset(-overlap, 0f),
+                                size = Size(size.width + overlap, size.height)
+                            )
+                        }
+                )
+            }
+            Row(
+                modifier = Modifier.padding(start = 6.dp, top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(title, style = MaterialTheme.typography.labelLarge, color = AccentColor)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "${Formatters.count(total)}건",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSub
+                )
+            }
+        }
     }
 }
 
@@ -270,10 +310,9 @@ fun HitCard(
     onKakao: (() -> Unit)? = null
 ) {
     Row(
+        // v1.2.6: 카드 배경·둥근 모서리를 없애 배경 없는 한 줄로 그립니다.
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(CardColor)
             .clickable { onClick() }
             .padding(horizontal = 11.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -312,21 +351,23 @@ fun HitCard(
     }
 }
 
+/**
+ * v1.2.6: 배경 박스를 없애고 [label]을 **흰색([TextMain])·오른쪽 정렬**로만 보여 줍니다.
+ * 줄 전체를 눌러도 되도록 폭은 그대로 두고, 누르는 영역만 남깁니다.
+ */
 @Composable
-fun SeeAllPill(label: String, accent: Boolean, onClick: () -> Unit) {
+fun SeeAllPill(label: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(50))
-            .background(if (accent) AccentColor else ChipColor)
-            .clickable { onClick() }
-            .padding(vertical = 9.dp),
-        contentAlignment = Alignment.Center
+            .clickable(onClickLabel = label) { onClick() }
+            .padding(vertical = 9.dp, horizontal = 4.dp),
+        contentAlignment = Alignment.CenterEnd
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (accent) Color.White else TextMain
+            color = TextMain
         )
     }
 }

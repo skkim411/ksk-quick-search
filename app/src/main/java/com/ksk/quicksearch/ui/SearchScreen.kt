@@ -509,9 +509,15 @@ private fun ResultList(
         }
 
         // v1.2.1: 기기 색인 섹션만 그립니다(네이버 목록 섹션은 버튼으로 바뀌어 없어졌습니다).
-        outcome.sections.forEach { section ->
+        // v1.2.6: 1번째 섹션은 구분선 없이, 2번째 섹션부터 소제목 위에 구분선을 그립니다.
+        outcome.sections.forEachIndexed { index, section ->
             item(key = "header-" + section.kind) {
-                SectionHeader(section.title, section.total, section.kind)
+                SectionHeader(
+                    title = section.title,
+                    total = section.total,
+                    kind = section.kind,
+                    showTopLine = index > 0
+                )
             }
             items(items = section.hits, key = { hit -> section.kind + "-" + hit.id }) { hit ->
                 val phoneActions = canDial(hit)
@@ -527,8 +533,7 @@ private fun ResultList(
             if (section.total > section.hits.size) {
                 item(key = "more-" + section.kind) {
                     SeeAllPill(
-                        label = "전체 보기 (${Formatters.count(section.total)}건)",
-                        accent = section.kind == Kind.NOTION
+                        label = "전체 보기 (${Formatters.count(section.total)}건)"
                     ) { onSeeAll(section.kind) }
                 }
             }
