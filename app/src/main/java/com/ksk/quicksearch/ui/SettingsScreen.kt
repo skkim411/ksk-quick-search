@@ -221,6 +221,7 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
             "stock" -> stockBar = enabled
             "shop" -> shopBar = enabled
             "law" -> lawBar = enabled
+            SearchButtons.LAW -> lawBar = enabled
             SearchButtons.PICKLE -> pickleBar = enabled
             SearchButtons.SECURE_FOLDER -> secureFolderBar = enabled
         }
@@ -695,7 +696,7 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                         title = "국가법령정보",
                         detail = "법령명·조문을 law.go.kr 에서 바로 검색 · 인디고 법",
                         checked = lawBar
-                    ) { toggleBar("law", it) }
+                    ) { toggleBar(SearchButtons.LAW, it) }
                     // v1.2.3: Pickle 바로 실행 버튼 2개
                     ToggleRow(
                         title = "여울 (메인 Pickle)",
