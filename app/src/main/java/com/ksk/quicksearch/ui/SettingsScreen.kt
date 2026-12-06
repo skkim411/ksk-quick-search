@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +50,8 @@ import com.ksk.quicksearch.data.IndexStat
 import com.ksk.quicksearch.data.SearchDatabase
 import com.ksk.quicksearch.data.SyncResult
 import com.ksk.quicksearch.index.AppIndexer
+import com.ksk.quicksearch.naver.NaverApi
+import com.ksk.quicksearch.naver.NaverText
 import com.ksk.quicksearch.sync.SyncEngine
 import com.ksk.quicksearch.ui.theme.AccentColor
 import com.ksk.quicksearch.ui.theme.BgColor
@@ -80,6 +84,13 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
     var driveClientId by remember { mutableStateOf("") }
     var driveSecret by remember { mutableStateOf("") }
     var bookmarkFileName by remember { mutableStateOf("") }
+
+    // v1.2.0: 네이버 외부 검색 토글과 API 키
+    var naverMap by remember { mutableStateOf(true) }
+    var naverStock by remember { mutableStateOf(true) }
+    var naverShop by remember { mutableStateOf(true) }
+    var naverClientId by remember { mutableStateOf("") }
+    var naverSecret by remember { mutableStateOf("") }
 
     // v1.1.5: 앱 단축어 (설치 앱 목록 · 단축어 맵 · 선택한 앱 · 입력 중인 단축어)
     var installedApps by remember { mutableStateOf<List<AppIndexer.InstalledApp>>(emptyList()) }
@@ -143,6 +154,11 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                 driveClientId = loaded.driveClientId
                 driveSecret = loaded.driveClientSecret
                 bookmarkFileName = loaded.bookmarkFileName
+                naverMap = loaded.naverMapEnabled
+                naverStock = loaded.naverStockEnabled
+                naverShop = loaded.naverShopEnabled
+                naverClientId = loaded.naverClientId
+                naverSecret = loaded.naverClientSecret
                 loadedOnce = true
             }
             stats = withContext(Dispatchers.IO) { database.stats() }
@@ -164,8 +180,77 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
         driveRefreshToken = driveRefresh.trim(),
         driveClientId = driveClientId.trim(),
         driveClientSecret = driveSecret.trim(),
-        bookmarkFileName = bookmarkFileName.trim()
+        bookmarkFileName = bookmarkFileName.trim(),
+        naverMapEnabled = naverMap,
+        naverStockEnabled = naverStock,
+        naverShopEnabled = naverShop,
+        naverClientId = naverClientId.trim(),
+        naverClientSecret = naverSecret.trim()
     )
+
+    /** v1.2.0: 토글은 누르는 즉시 저장해 검색 화면에 바로 반영합니다. */
+    fun toggleNaver(kind: String, enabled: Boolean) {
+        when (kind) {
+            "map" -> naverMap = enabled
+            "stock" -> naverStock = enabled
+            "shop" -> naverShop = enabled
+        }
+        scope.launch { Prefs.setNaverToggle(context, kind, enabled) }
+    }
+
+    /** v1.2.0: 입력한 Client ID·Secret 으로 네이버 API를 한 번 불러 보고 결과를 알려 줍니다. */
+    fun testNaver() {
+        if (busy != null) return
+        val id = naverClientId.trim()
+        val secret = naverSecret.trim()
+        scope.launch {
+            busy = "naver"
+            Prefs.save(context, currentSettings())
+            val report = withContext(Dispatchers.IO) {
+                val parts = ArrayList<String>(3)
+                val stock = try {
+                    NaverApi.searchStock("삼성전자", 3)
+                } catch (t: Throwable) {
+                    emptyList()
+                }
+                parts.add("증권 " + stock.size + "건")
+                if (id.isEmpty() || secret.isEmpty()) {
+                    parts.add("지도·쇼핑은 Client ID/Secret 입력 필요")
+                } else {
+                    val map = try {
+                        NaverApi.searchLocal("강남역", id, secret, 3)
+                    } catch (t: Throwable) {
+                        if (NaverText.isAuthError(t.message.orEmpty())) {
+                            parts.add("지도 인증 실패(401)")
+                        } else {
+                            parts.add("지도 실패 · " + (t.message ?: "응답 없음").take(40))
+                        }
+                        emptyList()
+                    }
+                    if (map.isNotEmpty()) parts.add("지도 " + map.size + "건")
+                    val shop = try {
+                        NaverApi.searchShop("무선이어폰", id, secret, 3)
+                    } catch (t: Throwable) {
+                        emptyList()
+                    }
+                    if (shop.isNotEmpty()) parts.add("쇼핑 " + shop.size + "건")
+                }
+                parts
+            }
+            message = "네이버 확인 · " + report.joinToString(" · ")
+            busy = null
+        }
+    }
+
+    fun saveNaver() {
+        if (busy != null) return
+        scope.launch {
+            busy = "naver"
+            Prefs.save(context, currentSettings())
+            message = "네이버 설정을 저장했습니다"
+            busy = null
+        }
+    }
 
     fun sync(kind: String) {
         if (busy != null) return
@@ -536,6 +621,69 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                 }
             }
 
+            // v1.2.0: 네이버 외부 검색 — 토글 3개와 오픈 API 키
+            item {
+                SettingCard("네이버 검색") {
+                    Text(
+                        "기기 색인 결과 아래에 네이버 지도 → 네이버 증권 → 네이버 쇼핑 순서로 덧붙입니다. " +
+                            "입력을 멈춘 1.5초 뒤에 백그라운드로 찾으므로 기기 검색 속도는 그대로입니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSub
+                    )
+                    ToggleRow(
+                        title = "네이버 지도",
+                        detail = "장소·주소·음식점 (지역 검색)",
+                        checked = naverMap
+                    ) { toggleNaver("map", it) }
+                    ToggleRow(
+                        title = "네이버 증권",
+                        detail = "주식·지수 종목과 코드",
+                        checked = naverStock
+                    ) { toggleNaver("stock", it) }
+                    ToggleRow(
+                        title = "네이버 쇼핑",
+                        detail = "상품과 최저가",
+                        checked = naverShop
+                    ) { toggleNaver("shop", it) }
+                    Text(
+                        "네이버 지도·쇼핑은 네이버 오픈 API를 씁니다. developers.naver.com → 내 애플리케이션 → " +
+                            "애플리케이션 등록 → 사용 API에서 '검색'을 고르면 Client ID와 Client Secret이 나옵니다. " +
+                            "네이버 증권은 키 없이 동작합니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSub
+                    )
+                    LabeledField(
+                        label = "Naver Client ID",
+                        value = naverClientId,
+                        onValueChange = { naverClientId = it },
+                        hint = "예: AbCdEfGhIjK_12345678",
+                        password = false
+                    )
+                    LabeledField(
+                        label = "Naver Client Secret",
+                        value = naverSecret,
+                        onValueChange = { naverSecret = it },
+                        hint = "보안 비밀 값"
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            PrimaryButton(
+                                text = if (busy == "naver") "확인 중…" else "저장",
+                                enabled = busy == null
+                            ) { saveNaver() }
+                        }
+                        Box(Modifier.weight(1f)) {
+                            SecondaryButton(text = "연결 확인", enabled = busy == null) { testNaver() }
+                        }
+                    }
+                    Text(
+                        "키는 이 기기 안에만 저장되고, 검색할 때 네이버 서버로만 전달됩니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSub
+                    )
+                }
+            }
+
             item {
                 SettingCard("색인 현황") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -586,6 +734,7 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                     InfoRow("앱 버전", BuildConfig.VERSION_NAME)
                     InfoRow("검색 엔진", "메모리 색인 · " + engineName)
                     InfoRow("특징", "초성 검색 · 1회 패스 · 1~5ms")
+                    InfoRow("외부 검색", "네이버 지도·증권·쇼핑 (1.5초 뒤)")
                     InfoRow("동기화 주기", "6시간마다 (백그라운드)")
                     Text(
                         "검색은 전부 기기 안 색인에서 처리됩니다. 노션·드라이브는 제목과 링크만 받아 로컬에 저장합니다. " +
@@ -596,6 +745,38 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ToggleRow(
+    title: String,
+    detail: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(ChipColor, MaterialTheme.shapes.small)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.labelMedium, color = TextMain)
+            Text(detail, style = MaterialTheme.typography.labelSmall, color = TextSub)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = AccentColor,
+                uncheckedThumbColor = TextSub,
+                uncheckedTrackColor = ChipColor,
+                uncheckedBorderColor = TextSub
+            )
+        )
     }
 }
 

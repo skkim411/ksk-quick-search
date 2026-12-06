@@ -3,6 +3,7 @@ package com.ksk.quicksearch.core
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -19,11 +20,22 @@ data class AppSettings(
     /** v1.1.4: 드라이브에서 찾을 북마크 파일 이름(비어 있으면 bookmarks.html). */
     val bookmarkFileName: String = "",
     /** v1.1.5: 앱 단축어 맵(packageName -> alias). 설정 화면에서 읽고 씀. */
-    val appAliases: Map<String, String> = emptyMap()
+    val appAliases: Map<String, String> = emptyMap(),
+    /** v1.2.0: 네이버 외부 검색 토글 */
+    val naverMapEnabled: Boolean = true,
+    val naverStockEnabled: Boolean = true,
+    val naverShopEnabled: Boolean = true,
+    /** v1.2.0: 네이버 오픈 API Client ID / Secret (지도·쇼핑에 사용) */
+    val naverClientId: String = "",
+    val naverClientSecret: String = ""
 ) {
     val hasDriveCredentials: Boolean
         get() = driveAccessToken.isNotBlank() ||
             (driveRefreshToken.isNotBlank() && driveClientId.isNotBlank())
+
+    /** 네이버 지도·쇼핑 API를 부를 수 있는 상태인가. */
+    val hasNaverCredentials: Boolean
+        get() = naverClientId.isNotBlank() && naverClientSecret.isNotBlank()
 }
 
 object Prefs {
@@ -37,6 +49,13 @@ object Prefs {
     /** v1.1.5: 앱 단축어. `패키지\t단축어` 를 줄바꿈으로 이어 저장합니다. */
     private val APP_ALIASES = stringPreferencesKey("app_aliases")
 
+    // ---------------------------------------------------------------- 네이버 (v1.2.0)
+    private val NAVER_MAP_ON = booleanPreferencesKey("naver_map_enabled")
+    private val NAVER_STOCK_ON = booleanPreferencesKey("naver_stock_enabled")
+    private val NAVER_SHOP_ON = booleanPreferencesKey("naver_shop_enabled")
+    private val NAVER_CLIENT_ID = stringPreferencesKey("naver_client_id")
+    private val NAVER_CLIENT_SECRET = stringPreferencesKey("naver_client_secret")
+
     suspend fun settings(context: Context): AppSettings {
         val prefs = context.kskStore.data.first()
         return AppSettings(
@@ -46,7 +65,12 @@ object Prefs {
             driveClientId = prefs[DRIVE_CLIENT_ID].orEmpty(),
             driveClientSecret = prefs[DRIVE_CLIENT_SECRET].orEmpty(),
             bookmarkFileName = prefs[BOOKMARK_FILE_NAME].orEmpty(),
-            appAliases = parseAliases(prefs[APP_ALIASES].orEmpty())
+            appAliases = parseAliases(prefs[APP_ALIASES].orEmpty()),
+            naverMapEnabled = prefs[NAVER_MAP_ON] ?: true,
+            naverStockEnabled = prefs[NAVER_STOCK_ON] ?: true,
+            naverShopEnabled = prefs[NAVER_SHOP_ON] ?: true,
+            naverClientId = prefs[NAVER_CLIENT_ID].orEmpty(),
+            naverClientSecret = prefs[NAVER_CLIENT_SECRET].orEmpty()
         )
     }
 
@@ -58,7 +82,23 @@ object Prefs {
             prefs[DRIVE_CLIENT_ID] = settings.driveClientId
             prefs[DRIVE_CLIENT_SECRET] = settings.driveClientSecret
             prefs[BOOKMARK_FILE_NAME] = settings.bookmarkFileName
+            prefs[NAVER_MAP_ON] = settings.naverMapEnabled
+            prefs[NAVER_STOCK_ON] = settings.naverStockEnabled
+            prefs[NAVER_SHOP_ON] = settings.naverShopEnabled
+            prefs[NAVER_CLIENT_ID] = settings.naverClientId
+            prefs[NAVER_CLIENT_SECRET] = settings.naverClientSecret
             // 앱 단축어는 설정 화면의 전용 함수로만 바꾸므로, 다른 항목 저장 때 덮어쓰지 않습니다.
+        }
+    }
+
+    /** v1.2.0: 토글은 누르는 즉시 저장해, 설정 화면을 나가지 않아도 검색에 바로 반영합니다. */
+    suspend fun setNaverToggle(context: Context, kind: String, enabled: Boolean) {
+        context.kskStore.edit { prefs ->
+            when (kind) {
+                "map" -> prefs[NAVER_MAP_ON] = enabled
+                "stock" -> prefs[NAVER_STOCK_ON] = enabled
+                "shop" -> prefs[NAVER_SHOP_ON] = enabled
+            }
         }
     }
 

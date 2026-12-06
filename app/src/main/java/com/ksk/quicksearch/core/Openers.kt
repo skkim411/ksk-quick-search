@@ -146,6 +146,43 @@ object Openers {
     }
 
     /**
+     * 네이버 지도 앱을 엽니다 (v1.2.0).
+     *
+     * `nmap://search?query=...` 로 지도 앱을 먼저 부르고, 지도 앱이 없거나 받지 않으면
+     * 네이버 지도 웹(map.naver.com)으로 넘어갑니다.
+     */
+    fun naverMap(context: Context, query: String): Boolean {
+        val text = query.trim()
+        if (text.isEmpty()) {
+            toast(context, "장소 이름이 없습니다")
+            return false
+        }
+        val deep = "nmap://search?query=" + Uri.encode(text) + "&appname=" + context.packageName
+        if (tryStart(context, Intent(Intent.ACTION_VIEW, Uri.parse(deep)))) return true
+        val web = "https://map.naver.com/p/search/" + Uri.encode(text)
+        if (tryStart(context, Intent(Intent.ACTION_VIEW, Uri.parse(web)))) return true
+        toast(context, "지도를 열 수 없습니다")
+        return false
+    }
+
+    /**
+     * 네이버 앱 안의 브라우저로 링크를 엽니다 (v1.2.0 — 증권·쇼핑 결과).
+     * 네이버 앱이 없으면 기본 브라우저로 같은 주소를 엽니다.
+     */
+    fun naverApp(context: Context, url: String): Boolean {
+        val link = url.trim()
+        if (link.isEmpty()) {
+            toast(context, "열 주소가 없습니다")
+            return false
+        }
+        val deep = "naversearchapp://inappbrowser?url=" + Uri.encode(link) + "&target=inapp&version=11"
+        if (tryStart(context, Intent(Intent.ACTION_VIEW, Uri.parse(deep)))) return true
+        if (tryStart(context, Intent(Intent.ACTION_VIEW, Uri.parse(link)))) return true
+        toast(context, "링크를 열 수 없습니다")
+        return false
+    }
+
+    /**
      * 파일 열기. MediaStore에서 온 항목은 content:// 로, 직접 스캔한 항목은 FileProvider로 엽니다.
      */
     fun file(context: Context, path: String, contentUri: String, name: String): Boolean {

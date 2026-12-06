@@ -2,17 +2,18 @@ package com.ksk.quicksearch.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import com.ksk.quicksearch.R
 
-/** 페이퍼로지 Regular(400) 한 종류만 내장합니다. */
-val Paperlogy = FontFamily(Font(R.font.paperlogy_regular, weight = FontWeight.Normal))
+/**
+ * v1.2.0: 앱에 넣어 둔 페이퍼로지 대신 **시스템 기본 폰트**(FontFamily.Default)를 따릅니다.
+ * 기기에서 고른 글꼴이 그대로 검색 결과에 적용됩니다.
+ */
+val SystemFont = FontFamily.Default
 
 private fun base(size: Int, lineHeight: Int) = TextStyle(
-    fontFamily = Paperlogy,
+    fontFamily = SystemFont,
     fontWeight = FontWeight.Normal,
     fontSize = size.sp,
     lineHeight = lineHeight.sp

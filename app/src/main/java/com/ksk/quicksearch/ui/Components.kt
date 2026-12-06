@@ -88,21 +88,16 @@ fun SearchField(
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // v1.2.0: 돋보기 아이콘을 기존 17dp 에서 5dp 키운 22dp 로.
         Icon(
             painter = painterResource(id = R.drawable.ic_search),
             contentDescription = null,
             tint = AccentColor,
-            modifier = Modifier.size(17.dp)
+            modifier = Modifier.size(22.dp)
         )
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) {
-                Text(
-                    text = "무엇이든 검색",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = TextSub
-                )
-            }
+            // v1.2.0: 빈 검색창 안내 문구('무엇이든 검색')를 없앴습니다.
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
@@ -202,6 +197,9 @@ fun kindIcon(kind: String): Int = when (kind) {
     Kind.SMS -> R.drawable.ic_sms
     Kind.CALL -> R.drawable.ic_call
     Kind.PHONE_SECTION -> R.drawable.ic_phone
+    Kind.NAVER_MAP -> R.drawable.ic_naver_map
+    Kind.NAVER_STOCK -> R.drawable.ic_naver_stock
+    Kind.NAVER_SHOP -> R.drawable.ic_naver_shop
     else -> R.drawable.ic_search
 }
 
@@ -217,7 +215,9 @@ fun KindMark(kind: String) {
         Icon(
             painter = painterResource(id = kindIcon(kind)),
             contentDescription = Kind.label(kind),
-            tint = if (kind == Kind.NOTION || kind == Kind.BOOKMARK) AccentColor else TextSub,
+            tint = if (kind == Kind.NOTION || kind == Kind.BOOKMARK ||
+                kind == Kind.NAVER_MAP || kind == Kind.NAVER_STOCK || kind == Kind.NAVER_SHOP
+            ) AccentColor else TextSub,
             modifier = Modifier.size(15.dp)
         )
     }
