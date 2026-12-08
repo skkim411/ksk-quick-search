@@ -29,9 +29,10 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * v1.2.20(성국님 지시 "숫자만 입력 시 연락처 없어도 바로 자동 전화 걸기") — 결과 목록의 폴백 행 화면 확인.
  *
- *  - 제목은 입력한 번호, 보조 설명은 `입력한 번호로 바로 전화 걸기`.
+ *  - 제목은 입력한 번호, 보조 설명은 `입력한 번호로 전화 걸기`.
  *  - 오른쪽에는 **전화 버튼만** 달립니다(문자·카톡 없음).
- *  - 줄을 눌러도, 오른쪽 전화 버튼을 눌러도 같은 번호로 바로 거는 동작(onOpen/onCall)이 불립니다.
+ *  - 줄을 눌러도, 오른쪽 전화 버튼을 눌러도 같은 번호로 다이얼 화면을 여는 동작(onOpen/onCall)이 불립니다.
+ *    (v1.2.21: `CALL_PHONE` 권한 없이 `ACTION_DIAL` 로만 엽니다.)
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "w411dp-h891dp-xxhdpi")
@@ -78,7 +79,7 @@ class PhoneFallbackRowTest {
 
         composeRule.onNodeWithText("연락처").assertExists()
         composeRule.onNodeWithText("01012345678").assertExists()
-        composeRule.onNodeWithText("입력한 번호로 바로 전화 걸기").assertExists()
+        composeRule.onNodeWithText("입력한 번호로 전화 걸기").assertExists()
     }
 
     @Test

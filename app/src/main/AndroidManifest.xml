@@ -9,8 +9,7 @@
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.READ_SMS" />
 
-    <!-- v1.2.20: 숫자만 입력했을 때 다이얼 화면 없이 바로 발신(ACTION_CALL) -->
-    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- v1.2.21: CALL_PHONE 권한 제거 — 전화 연결은 ACTION_DIAL(다이얼 화면)만 씁니다. -->
 
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"

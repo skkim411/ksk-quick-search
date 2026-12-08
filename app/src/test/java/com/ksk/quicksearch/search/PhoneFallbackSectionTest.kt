@@ -52,7 +52,7 @@ class PhoneFallbackSectionTest {
         assertEquals(1, sections[0].total)
         assertEquals(1, sections[0].hits.size)
         assertEquals("01012345678", sections[0].hits[0].title)
-        assertEquals("입력한 번호로 바로 전화 걸기", sections[0].hits[0].subtitle)
+        assertEquals("입력한 번호로 전화 걸기", sections[0].hits[0].subtitle)
         assertEquals(1, full[Kind.CONTACT]?.size)
     }
 

@@ -7,6 +7,7 @@ import org.junit.Test
 
 /**
  * v1.2.20(성국님 지시 "숫자만 입력 시 연락처 없어도 바로 자동 전화 걸기") — 숫자 입력 판별과 폴백 행.
+ * v1.2.21: `CALL_PHONE` 을 없애고 다이얼 화면(`ACTION_DIAL`)으로 통일하면서 보조 설명을 `입력한 번호로 전화 걸기` 로 바꿨습니다.
  *
  *  - 공백·하이픈을 뺀 나머지가 **숫자로만** 이루어지고 3자리 이상일 때만 폴백 행을 만듭니다.
  *  - 연락처 결과가 **0건**일 때만 만들고, 1건이라도 있으면 만들지 않습니다.
@@ -53,7 +54,7 @@ class PhoneDialTest {
         val hit = PhoneDial.fallbackHit("010-1234-5678", contactResults = 0)
         assertEquals("01012345678", hit?.title)
         assertEquals(PhoneDial.FALLBACK_SUBTITLE, hit?.subtitle)
-        assertEquals("입력한 번호로 바로 전화 걸기", hit?.subtitle)
+        assertEquals("입력한 번호로 전화 걸기", hit?.subtitle)
         assertEquals("01012345678", hit?.ref)
         assertEquals(Kind.CONTACT, hit?.kind)
         assertTrue(PhoneDial.isFallback(hit!!.sourceKey))
@@ -79,23 +80,7 @@ class PhoneDialTest {
         assertTrue(!PhoneDial.isFallback("call:12"))
     }
 
-    // ---------------------------------------------------------------- 권한에 따른 다음 동작
-
-    @Test
-    fun `권한이 있으면 바로 발신한다`() {
-        assertEquals(PhoneDial.Step.CALL, PhoneDial.step(permissionGranted = true))
-    }
-
-    @Test
-    fun `권한이 없으면 먼저 물어본다`() {
-        assertEquals(PhoneDial.Step.ASK_PERMISSION, PhoneDial.step(permissionGranted = false))
-    }
-
-    @Test
-    fun `권한을 허용하면 즉시 발신하고 거부했을 때만 다이얼 화면으로 내려간다`() {
-        assertEquals(PhoneDial.Step.CALL, PhoneDial.afterPermission(granted = true))
-        assertEquals(PhoneDial.Step.DIAL, PhoneDial.afterPermission(granted = false))
-    }
+    // ---------------------------------------------------------------- 번호 정리
 
     @Test
     fun `번호에서 숫자와 플러스만 남긴다`() {

@@ -72,7 +72,7 @@ class PhoneFallbackEngineTest {
         assertNotNull("연락처 섹션에 폴백 행이 있어야 합니다", section)
         val hit = section!!.hits.first()
         assertEquals("01099998888", hit.title)
-        assertEquals("입력한 번호로 바로 전화 걸기", hit.subtitle)
+        assertEquals("입력한 번호로 전화 걸기", hit.subtitle)
         assertEquals("01099998888", hit.ref)
         assertTrue(PhoneDial.isFallback(hit.sourceKey))
         // 번호가 연락처에 없으니 전화·문자 섹션은 비어 있어야 합니다.

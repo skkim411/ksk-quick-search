@@ -1,9 +1,6 @@
 package com.ksk.quicksearch.ui
 
-import android.Manifest
 import android.content.Context
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,7 +54,6 @@ import com.ksk.quicksearch.core.Formatters
 import com.ksk.quicksearch.core.ImeHold
 import com.ksk.quicksearch.core.Kind
 import com.ksk.quicksearch.core.Openers
-import com.ksk.quicksearch.core.Permissions
 import com.ksk.quicksearch.core.PhoneDial
 import com.ksk.quicksearch.core.RailAnchor
 import com.ksk.quicksearch.core.Prefs
@@ -132,9 +128,10 @@ import kotlin.math.roundToInt
  *    [rememberReopenCleared])는 **그 자리에서 곧바로** 다시 붙잡습니다(첫 프레임부터 최종 자리).
  *  - v1.2.20(성국님 지시 "숫자만 입력 시 연락처 없어도 바로 자동 전화 걸기"): 검색어가 숫자로만
  *    이루어졌는데(3자리 이상) 연락처 결과가 0건이면, 결과 목록의 연락처 섹션에 **입력한 번호**
- *    한 줄([PhoneDial.fallbackHit] — 보조 설명 `입력한 번호로 바로 전화 걸기`)이 생깁니다.
- *    그 줄이나 오른쪽 전화 버튼을 누르면 다이얼 화면 없이 **바로 발신**합니다 — `CALL_PHONE` 권한이
- *    있으면 `ACTION_CALL`, 없으면 런타임 권한을 물은 뒤 허용 즉시 발신, 거부했을 때만 `ACTION_DIAL`.
+ *    한 줄([PhoneDial.fallbackHit] — 보조 설명 `입력한 번호로 전화 걸기`)이 생깁니다.
+ *    v1.2.21(성국님 지시: Play 프로텍트/보안 차단 해소): `CALL_PHONE` 권한을 없애고 발신은 `ACTION_DIAL`
+ *    (다이얼 화면)로 통일했습니다. 폴백 행이나 오른쪽 전화 버튼을 누르면 다이얼 화면에 번호가 채워져 열리고,
+ *    성국님이 통화 앱에서 발신 버튼만 누르면 됩니다(권한 요청 없음).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -154,37 +151,8 @@ fun SearchRoute(
     val engine = remember(database) { SearchEngine(database) }
     val focusRequester = remember { FocusRequester() }
 
-    // v1.2.20(성국님 지시 "숫자만 입력 시 연락처 없어도 바로 자동 전화 걸기"):
-    //  입력한 번호 폴백 행(또는 그 전화 버튼)을 누르면 **다이얼 화면 없이 바로 발신**합니다.
-    //  - `CALL_PHONE` 권한이 있으면 곧바로 `ACTION_CALL`.
-    //  - 없으면 런타임 권한을 물어보고, **허용하는 즉시** 그 번호로 발신, 거부했을 때만 `ACTION_DIAL` 폴백.
-    //  요청 결과는 [pendingCall] 에 걸어 둔 번호로 돌아오므로, 물어보는 사이 검색어가 바뀌어도 엉뚱한 번호를
-    //  걸지 않습니다.
-    var pendingCall by remember { mutableStateOf<String?>(null) }
-    val callPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        val number = pendingCall
-        pendingCall = null
-        if (number != null) {
-            when (PhoneDial.afterPermission(granted)) {
-                PhoneDial.Step.CALL -> Openers.callDirect(context, number)
-                else -> Openers.dial(context, number)
-            }
-        }
-    }
-
-    /** 입력한 번호로 바로 걸기 — 권한이 없으면 먼저 물어봅니다. */
-    fun callNumber(number: String) {
-        val granted = Permissions.has(context, Manifest.permission.CALL_PHONE)
-        when (PhoneDial.step(granted)) {
-            PhoneDial.Step.CALL -> Openers.callDirect(context, number)
-            else -> {
-                pendingCall = number
-                callPermission.launch(Manifest.permission.CALL_PHONE)
-            }
-        }
-    }
+    // v1.2.21: `CALL_PHONE` 권한·런타임 권한 요청을 모두 없앴습니다. "입력한 번호" 폴백 행과 그 전화 버튼은
+    //  `ACTION_DIAL` 로 다이얼 화면에 번호만 채워 엽니다(성국님이 통화 앱에서 발신 버튼을 누름).
 
     // v1.2.5: 프로세스가 살아 있든(화면만 다시 열림) 아니든 항상 빈 검색창으로 시작하도록
     // rememberSaveable 대신 remember 를 씁니다(프로세스 재생성 때 이전 검색어가 되살아나지 않게).
@@ -240,9 +208,9 @@ fun SearchRoute(
     }
 
     fun openHit(hit: Hit) {
-        // v1.2.20: "입력한 번호" 폴백 행은 연락처 상세가 아니라 **바로 발신**합니다.
+        // v1.2.20: "입력한 번호" 폴백 행은 연락처 상세가 아니라 **다이얼 화면**을 엽니다(v1.2.21: ACTION_DIAL).
         if (PhoneDial.isFallback(hit.sourceKey)) {
-            callNumber(hit.ref)
+            Openers.dial(context, hit.ref)
             return
         }
         scope.launch {
@@ -260,9 +228,9 @@ fun SearchRoute(
     }
 
     fun callHit(hit: Hit) {
-        // v1.2.20: 폴백 행의 오른쪽 전화 버튼도 같은 규칙(권한 요청 → 즉시 발신)을 탑니다.
+        // v1.2.20: 폴백 행의 오른쪽 전화 버튼도 같은 규칙(다이얼 화면에 번호를 채워 열기)을 탑니다.
         if (PhoneDial.isFallback(hit.sourceKey)) {
-            callNumber(hit.ref)
+            Openers.dial(context, hit.ref)
             return
         }
         scope.launch {
