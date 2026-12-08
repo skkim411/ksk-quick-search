@@ -262,6 +262,29 @@ class RailIconSizeTest {
         return count
     }
 
+    /** 크리처 색(연분홍=r 쪽, 하늘색=b 쪽) 픽셀의 경계 — 캐릭터가 실제로 그려진 영역. */
+    private fun colorBox(bitmap: Bitmap, blue: Boolean): IntArray {
+        var left = -1
+        var top = -1
+        var right = -1
+        var bottom = -1
+        for (y in 0 until bitmap.height) {
+            for (x in 0 until bitmap.width) {
+                val pixel = bitmap.getPixel(x, y)
+                val r = (pixel shr 16) and 0xFF
+                val g = (pixel shr 8) and 0xFF
+                val b = pixel and 0xFF
+                val match = if (blue) b > r + 20 && b > g + 10 else r > g + 15 && r > b + 10
+                if (!match) continue
+                if (left < 0 || x < left) left = x
+                if (right < x) right = x
+                if (top < 0) top = y
+                if (bottom < y) bottom = y
+            }
+        }
+        return intArrayOf(left, top, right, bottom)
+    }
+
     private fun sidePx(box: IntArray): Int =
         if (box[0] < 0) 0 else maxOf(box[2] - box[0] + 1, box[3] - box[1] + 1)
 
@@ -356,10 +379,12 @@ class RailIconSizeTest {
      * 36dp 로 그립니다. 설치 앱 자리에는 AdaptiveIcon 처럼 흰 여백이 있는 가짜 아이콘을 넣어,
      * v1.2.12 규칙(여백 제거 · 최대 크기)이 적용된 결과를 그대로 보여 줍니다.
      * v1.2.14: 여울·솔이는 **앱에 내장한 캐릭터 아이콘**([R.drawable.ic_pickle_yeoul] · [R.drawable.ic_pickle_sol])을
-     * 그대로 그린 결과를 남깁니다(`build/test-artifacts/allinone-v1214-rail.png`).
+     * 그대로 그립니다.
+     * v1.2.15: 그 아이콘에서 흰 원형 배경까지 지웠으므로, 이 그림에서 여울·솔이 뒤에 흰 원이 없고
+     * 캐릭터만 크게 차 있는지 눈으로 확인합니다(`build/test-artifacts/allinone-v1215-rail.png`).
      */
     @Test
-    fun `v1214 기본 레일 전체를 그려 남긴다`() {
+    fun `v1215 기본 레일 전체를 그려 남긴다`() {
         AppIconStore.put("com.android.chrome", AppIconStore.prepare(fakeChrome()))
         AppIconStore.put("com.nhn.android.nmap", AppIconStore.prepare(fakeNaverMap()))
         AppIconStore.put("com.google.android.youtube", AppIconStore.prepare(fakeYouTube()))
@@ -388,7 +413,7 @@ class RailIconSizeTest {
         }
         composeRule.waitForIdle()
         repeat(3) { composeRule.waitForIdle() }
-        val full = captureFull("v1214_rail_installed")
+        val full = captureFull("v1215_rail_installed")
         // 왼쪽 위 140dp × 440dp 영역 안에서, 버튼 줄 주변만 여유를 두고 잘라 확인용 그림으로 남깁니다.
         val areaWidth = minOf(full.width, 140 * pxPerDp.toInt())
         val areaHeight = minOf(full.height, 440 * pxPerDp.toInt())
@@ -401,19 +426,64 @@ class RailIconSizeTest {
         val right = (box[2] + pad).coerceAtMost(area.width - 1)
         val bottom = (box[3] + pad).coerceAtMost(area.height - 1)
         val crop = Bitmap.createBitmap(area, left, top, right - left + 1, bottom - top + 1)
-        val out = File("build/test-artifacts/allinone-v1214-rail.png")
+        val out = File("build/test-artifacts/allinone-v1215-rail.png")
         FileOutputStream(out).use { crop.compress(Bitmap.CompressFormat.PNG, 100, it) }
         assertTrue(out.length() > 0)
 
-        // v1.2.14: 여울(연분홍)·솔이(하늘색) 크리처와 흰 원형 아바타가 실제로 그려졌는지도 함께 확인합니다.
+        // v1.2.15: 여울(연분홍)·솔이(하늘색) 크리처가 그려졌는지, 그리고 그 뒤에 흰 원판이 남았는지 확인합니다.
         assertTrue("여울 크리처의 연분홍(#FFB6C1 계열)이 보이지 않습니다", anyNear(area, 0xFFFFB6C1.toInt(), 30))
         assertTrue("솔이 크리처의 하늘색(#4FC3F7 계열)이 보이지 않습니다", anyNear(area, 0xFF4FC3F7.toInt(), 30))
-        assertTrue("아바타의 흰 원이 보이지 않습니다", anyNear(area, 0xFFFDFDFD.toInt(), 6))
+        // 흰 원판이 남았는지는 아래 `v1215 여울·솔이는 36dp 에서 흰 원 없이...` 테스트가 버튼 단위로 확인합니다.
 
         assertTrue(
             "레일 높이가 ${(box[3] - box[1] + 1) / pxPerDp}dp 입니다(계산값 ${fit.heightDp}dp)",
             abs((box[3] - box[1] + 1) / pxPerDp - fit.heightDp) <= 12f
         )
+    }
+
+    /**
+     * v1.2.15(성국님 지시): 여울(`ㅍ`)·솔이(`ㄹ`) 아이콘에서 **흰 원형 배경을 지우고** 캐릭터만 최대 크기로
+     * 그렸는지, 실제 36dp 레일 버튼으로 그려 확인합니다.
+     *
+     *  - 버튼에 그려진 영역의 긴 축은 36dp(108px)를 채웁니다(캐릭터가 최대 크기).
+     *  - 그 영역 안의 순백 픽셀은 눈 하이라이트뿐입니다 — 흰 원판이 남아 있었다면 약 9,160px 입니다.
+     */
+    @Test
+    fun `v1215 여울·솔이는 36dp 에서 흰 원 없이 캐릭터만 크게 그려진다`() {
+        val avatars = listOf("여울" to R.drawable.ic_pickle_yeoul, "솔이" to R.drawable.ic_pickle_sol)
+        composeRule.setContent {
+            KskTheme {
+                Column(modifier = Modifier.fillMaxWidth().background(Color(bg))) {
+                    avatars.forEach { (label, res) ->
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(bandDp.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            RailButton(
+                                label = label,
+                                color = Color(0xFFD84315),
+                                sizeDp = 36f,
+                                onClick = {},
+                                iconRes = res,
+                                iconTint = Color.Unspecified,
+                                fullBleed = true
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        val full = captureFull("v1215_avatars_36dp")
+        avatars.forEachIndexed { band, (label, _) ->
+            val box = drawnBox(full, band)
+            assertTrue("$label 이 그려지지 않았습니다", box[0] >= 0)
+            val width = box[2] - box[0] + 1
+            val height = box[3] - box[1] + 1
+            val white = whiteCount(full, box)
+            println("v1.2.15 $label 36dp 영역 ${width}×${height}px · 흰 픽셀 ${white}px")
+            assertTrue("$label 캐릭터의 긴 축 ${maxOf(width, height)}px — 36dp(108px)를 채워야 합니다", maxOf(width, height) >= 100)
+            assertTrue("$label 뒤에 흰 원판이 남아 있습니다(${white}px)", white < 150)
+        }
     }
 
     /** 정부 상징만 크게 그린 확인용 그림. */
