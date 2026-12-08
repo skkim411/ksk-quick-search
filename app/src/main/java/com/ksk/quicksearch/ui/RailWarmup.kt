@@ -19,8 +19,10 @@ import kotlinx.coroutines.launch
  * 그래서 앱이 뜨자마자 아래 세 가지를 백그라운드에서 준비합니다.
  *
  *  1. 설정([Prefs.settings]) — 검색 화면 첫 프레임부터 실제 버튼 구성·순서로 그립니다.
- *  2. 피클 앱 패키지([AppIndexer.pickleIconPackage]) — 여울·솔이 버튼이 `ㅍ`·`ㄹ` 대신 처음부터 피클 아이콘입니다.
- *  3. 아이콘([AppIconStore.preload]) — 설치 앱 아이콘과 피클 앱 아이콘을 미리 읽어, 첫 프레임부터 바로 그립니다.
+ *  2. 마지막 키보드 높이([Prefs.imeBottomPx], v1.2.11) — 첫 프레임부터 아이콘 줄을 키보드가 다 올라온
+ *     자리에 그려, 키보드가 오르는 동안 아이콘 줄이 밀려 올라오며 깜빡이지 않게 합니다.
+ *  3. 피클 앱 패키지([AppIndexer.pickleIconPackage]) — 여울·솔이 버튼이 `ㅍ`·`ㄹ` 대신 처음부터 피클 아이콘입니다.
+ *  4. 아이콘([AppIconStore.preload]) — 설치 앱 아이콘과 피클 앱 아이콘을 미리 읽어, 첫 프레임부터 바로 그립니다.
  *
  * 모두 실패해도 화면은 예전처럼 동작합니다(읽지 못한 아이콘은 검색 화면이 다시 시도).
  */
@@ -31,6 +33,9 @@ object RailWarmup {
 
     fun warm(context: Context) {
         val app = context.applicationContext
+        // v1.2.11: 기억해 둔 키보드 높이는 화면이 그려지기 전(첫 프레임)에 바로 써야 해서 여기서
+        //  동기로 한 번 읽어 둡니다(SharedPreferences — 작은 값 하나라 앱 시작을 막지 않습니다).
+        runCatching { Prefs.imeBottomPx(app) }
         scope.launch {
             val settings = runCatching { Prefs.settings(app) }.getOrNull()
             runCatching { AppIndexer.pickleIconPackage(app) }

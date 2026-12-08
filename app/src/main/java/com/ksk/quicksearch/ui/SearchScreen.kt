@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -39,10 +39,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.ksk.quicksearch.R
 import com.ksk.quicksearch.core.AppSettings
 import com.ksk.quicksearch.core.Formatters
+import com.ksk.quicksearch.core.ImeHold
 import com.ksk.quicksearch.core.Kind
 import com.ksk.quicksearch.core.Openers
 import com.ksk.quicksearch.core.Prefs
@@ -92,6 +94,10 @@ import kotlinx.coroutines.withContext
  *  - v1.2.5: 앱이 다시 앞으로 나올 때마다 검색어가 비고(keyboard 포함) 빈 검색창으로 시작합니다.
  *    결과 카드는 오른쪽으로 [SearchButtons.RESULT_END_INSET_DP]만큼 비워, 연락처의 전화·문자·카톡 버튼이
  *    세로 버튼 줄과 겹치지 않습니다. 연락처를 뺀 결과의 오른쪽 바로가기 아이콘은 없앴습니다(행 전체 탭).
+ *  - v1.2.11: 앱을 켜거나 다시 앞으로 나올 때, 키보드가 올라오는 동안 아이콘 줄이 화면 맨 아래에서
+ *    검색창 위까지 매 프레임 밀려 올라오며 깜빡이던 것을 없앴습니다. 마지막으로 확인한 키보드 높이를
+ *    기억해 두고([Prefs.imeBottomPx] · [ImeHold]), 다 올라오기 전까지 그 높이만큼 아래를 미리 비워
+ *    **첫 프레임부터 최종 자리**에 그립니다. 아이콘 크기·간격([RailFit])도 같은 고정 높이로 계산합니다.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -118,6 +124,20 @@ fun SearchRoute(
     var totalIndexed by remember { mutableIntStateOf(0) }
     var readyTick by remember { mutableIntStateOf(0) }
     var sheetKind by remember { mutableStateOf<String?>(null) }
+
+    // v1.2.11: 켤 때 키보드가 올라오는 동안 아이콘 줄이 민려 올라오며 깜박이지 않도록, 마지막으로 확인한
+    //  키보드 높이를 첫 프레임부터 쓸 수 있게 읽어 둡니다(Prefs · RailWarmup 이 앱 시작 때 기억해 둔 값).
+    //  - currentExtraImePx: 지금 시스템 바 위로 올라온 순수 키보드 높이(px)
+    //  - cachedExtraImePx: 지난번에 확인해 저장한 키보드 높이(px)
+    //  - imeReachedTarget: 키보드가 다 올라와 고정을 풀어도 되는가(켜거나 돌아올 때는 false)
+    val density = LocalDensity.current
+    val systemBarsBottomPx = WindowInsets.systemBars.getBottom(density)
+    val currentExtraImePx =
+        ImeHold.extraImePx(WindowInsets.ime.getBottom(density), systemBarsBottomPx)
+    var cachedExtraImePx by remember { mutableIntStateOf(Prefs.imeBottomPx(context)) }
+    var imeReachedTarget by remember { mutableStateOf(false) }
+    // 키보드가 오르기 전까지 더 비워 둘 아래 여백 — 오르는 만큼 줄어서 아이콘 줄이 그 자리에 멈춥니다.
+    val holdPadPx = ImeHold.holdPadPx(currentExtraImePx, cachedExtraImePx, imeReachedTarget)
 
     // v1.2.10: 여울·솔이는 피클 앱 **원본 아이콘**을 색만 바꿔 그립니다. 아이콘을 가져올 패키지는
     //  여울 버튼이 여는 앱과 같은 패키지이고, 설치 앱 조회가 무거우므로 배경에서 한 번만 찾습니다.
@@ -205,9 +225,33 @@ fun SearchRoute(
         query = ""
         outcome = null
         sheetKind = null
+        // v1.2.11: 다시 앞으로 나올 때도 키보드가 올라오는 동안 아이콘 줄을 최종 자리에 고정합니다.
+        imeReachedTarget = false
         delay(40)
         focusRequester.requestFocus()
         onShowKeyboard()
+    }
+
+    // v1.2.11: 키보드가 다 올라와 값이 더 이상 커지지 않으면(이 시간 동안 그대로면) 고정을 풀어,
+    //  키보드를 내릴 때는 아이콘 줄이 검색창과 함께 내려오게 합니다. 그때 실제 높이가 기억한 값과
+    //  다르면 새로 저장해, 다음에 켤 때도 첫 프레임부터 그 자리에 그립니다.
+    LaunchedEffect(currentExtraImePx, imeReachedTarget) {
+        if (imeReachedTarget) return@LaunchedEffect
+        if (currentExtraImePx > 0) {
+            delay(IME_SETTLE_MS)
+            if (!imeReachedTarget) {
+                imeReachedTarget = true
+                if (ImeHold.shouldRemember(currentExtraImePx, cachedExtraImePx)) {
+                    Prefs.saveImeBottomPx(context, currentExtraImePx)
+                }
+                cachedExtraImePx = currentExtraImePx
+            }
+        } else {
+            // 키보드가 끝내 안 올라오는 환경(하드웨어 키보드 등)에서는 비워 둔 자리를 풀어,
+            //  아이콘 줄이 검색창 바로 위로 내려오게 합니다.
+            delay(IME_NO_KEYBOARD_MS)
+            if (!imeReachedTarget) imeReachedTarget = true
+        }
     }
 
     // v1.2.5: 이미 떠 있는 상태에서 딥링크·검색 인텐트로 검색어가 들어오면 그 검색어로 시작합니다.
@@ -252,22 +296,11 @@ fun SearchRoute(
         buildRailSpecs(context, loaded, query, picklePackage, pickleKnown)
     } ?: emptyList()
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(BgColor)
-            .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime))
-    ) {
-        // v1.2.8: 결과 목록과 세로 버튼 줄이 함께 쓰는 영역의 높이를 실제로 재서(BoxWithConstraints),
-        // 그 안에 버튼 N개가 모두 들어가도록 크기를 정합니다.
-        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            // 줄 아래에 두는 여백(8dp)을 빼고 남은 높이가 버튼에 쓸 수 있는 자리입니다.
-            val railSpaceDp = (maxHeight - RAIL_BOTTOM_PAD_DP.dp).value
-            val railFit = RailFit.fit(
-                count = railSpecs.size,
-                maxHeightDp = railSpaceDp,
-                spacerCount = railSpecs.count { it.spacer }
-            )
+    SearchScaffold(
+        railSpecs = railSpecs,
+        imeExtraPx = currentExtraImePx,
+        holdPadPx = holdPadPx,
+        results = { railFit ->
             val current = outcome
             when {
                 query.isBlank() -> Unit
@@ -286,9 +319,9 @@ fun SearchRoute(
                     outcome = current,
                     // v1.2.2: 세로 버튼 줄에 마지막 결과 카드가 가리지 않도록 그 높이만큼 아래 여백을 둡니다.
                     // v1.2.8: 버튼이 작아지면 여백도 같이 줄어듭니다(항상 전부 보이므로 높이 제한은 없앴습니다).
-                    bottomInset = if (railSpecs.isEmpty()) 0 else railFit.bottomInsetDp,
+                    bottomInset = railFit?.bottomInsetDp ?: 0,
                     // v1.2.5: 연락처 전화·문자·카톡 버튼이 세로 버튼 줄과 겹치지 않게 오른쪽을 비웁니다.
-                    endInsetDp = if (railSpecs.isEmpty()) 12 else railFit.endInsetDp,
+                    endInsetDp = railFit?.endInsetDp ?: 12,
                     onOpen = { openHit(it) },
                     onCall = { callHit(it) },
                     onSms = { smsHit(it) },
@@ -296,44 +329,37 @@ fun SearchRoute(
                     onSeeAll = { sheetKind = it }
                 )
             }
-
-            // v1.2.2: 검색창 바로 위 오른쪽 끝에 뜨는 세로 버튼 줄(결과 목록 위에 겹쳐 목록 높이를 줄이지 않음).
-            if (railSpecs.isNotEmpty()) {
-                SearchButtonRail(
-                    specs = railSpecs,
-                    fit = railFit,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(bottom = RAIL_BOTTOM_PAD_DP.dp, end = SearchButtons.RAIL_END_DP.dp)
+        },
+        status = if (query.isNotBlank()) {
+            {
+                StatusLine(
+                    engine = outcome?.engine ?: "메모리",
+                    elapsedMs = outcome?.elapsedMs ?: 0L,
+                    totalIndexed = totalIndexed
                 )
             }
+        } else {
+            null
+        },
+        searchRow = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 8.dp, top = 2.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SearchField(
+                    value = query,
+                    onValueChange = { query = it },
+                    focusRequester = focusRequester,
+                    onSubmit = { onShowKeyboard() },
+                    modifier = Modifier.weight(1f)
+                )
+                IconAction(R.drawable.ic_settings, "설정", onSettings, tint = TextSub, boxSize = 34, iconSize = 17)
+                IconAction(R.drawable.ic_close, "닫기", onClose, tint = TextSub, boxSize = 34, iconSize = 17)
+            }
         }
-
-        if (query.isNotBlank()) {
-            StatusLine(
-                engine = outcome?.engine ?: "메모리",
-                elapsedMs = outcome?.elapsedMs ?: 0L,
-                totalIndexed = totalIndexed
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 8.dp, top = 2.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SearchField(
-                value = query,
-                onValueChange = { query = it },
-                focusRequester = focusRequester,
-                onSubmit = { onShowKeyboard() },
-                modifier = Modifier.weight(1f)
-            )
-            IconAction(R.drawable.ic_settings, "설정", onSettings, tint = TextSub, boxSize = 34, iconSize = 17)
-            IconAction(R.drawable.ic_close, "닫기", onClose, tint = TextSub, boxSize = 34, iconSize = 17)
-        }
-    }
+    )
 
     val selectedKind = sheetKind
     if (selectedKind != null) {
@@ -434,6 +460,84 @@ internal class SearchButtonSpec(
 
 /** 검색창과 버튼 줄 사이에 두는 아래 여백(dp). 이만큼을 뺀 높이가 버튼에 쓸 수 있는 자리입니다. */
 private const val RAIL_BOTTOM_PAD_DP = 8
+
+/**
+ * v1.2.11: 키보드 높이가 이 시간(ms) 동안 그대로면 **다 올라온 것**으로 보고 고정을 풉니다.
+ * 키보드는 보통 150~250ms 에 걸쳐 올라오며 그동안 값이 매 프레임 바뀌므로, 조용해진 뒤에 풀립니다.
+ */
+private const val IME_SETTLE_MS = 180L
+
+/** v1.2.11: 키보드가 아예 올라오지 않는 환경에서 비워 둔 아래 자리를 풀 때까지의 시간(ms). */
+private const val IME_NO_KEYBOARD_MS = 900L
+
+/**
+ * v1.2.11: 검색 화면의 세로 배치 — 위쪽 결과 영역(아이콘 줄 포함) + 상태줄 + 맨 아래 검색창.
+ *
+ * [imeExtraPx] 는 **시스템 바 위로 더 올라온 키보드 높이(px)** 로, 화면 아래를 그만큼 비워 검색창을
+ * 키보드 바로 위에 붙입니다(v1.2.10까지의 `WindowInsets.systemBars ∪ ime` 와 같은 결과).
+ * [holdPadPx] 는 키보드가 다 올라오기 전에 아이콘 줄을 **최종 자리에 미리 고정**하려고 아래에 더 비워 두는
+ * 여백입니다. 키보드가 오르는 만큼 이 여백이 줄어들어 둘의 합(=아이콘 줄이 앉는 자리)이 일정합니다.
+ *
+ * 두 값을 인자로 받는 이유: 테스트에서 첫 프레임(`imeExtraPx = 0` · `holdPadPx = 기억값`)과
+ * 다 올라온 프레임(`imeExtraPx = 기억값` · `holdPadPx = 0`)을 그대로 넣어, 아이콘 줄의 자리·크기가
+ * **1px도 달라지지 않는지** 실제로 그려서 확인하기 위해서입니다.
+ */
+@Composable
+internal fun SearchScaffold(
+    railSpecs: List<SearchButtonSpec>,
+    imeExtraPx: Int,
+    holdPadPx: Int,
+    modifier: Modifier = Modifier,
+    results: @Composable BoxWithConstraintsScope.(RailFit.Fit?) -> Unit,
+    status: (@Composable () -> Unit)? = null,
+    searchRow: @Composable () -> Unit
+) {
+    val density = LocalDensity.current
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(BgColor)
+            .windowInsetsPadding(WindowInsets.systemBars)
+            .padding(bottom = with(density) { imeExtraPx.toDp() })
+    ) {
+        // v1.2.8: 결과 목록과 세로 버튼 줄이 함께 쓰는 영역의 높이를 실제로 재서(BoxWithConstraints),
+        // 그 안에 버튼 N개가 모두 들어가도록 크기를 정합니다.
+        // v1.2.11: 키보드가 오르는 동안에는 [holdPadPx] 만큼 아래를 미리 비워, 이 상자의 높이(=RailFit 이
+        //  쓰는 자리)가 첫 프레임부터 끝까지 똑같습니다. 그래서 아이콘 줄의 자리도 크기도 변하지 않습니다.
+        BoxWithConstraints(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(bottom = with(density) { holdPadPx.toDp() })
+        ) {
+            // 줄 아래에 두는 여백(8dp)을 빼고 남은 높이가 버튼에 쓸 수 있는 자리입니다.
+            val railFit = if (railSpecs.isEmpty()) {
+                null
+            } else {
+                RailFit.fit(
+                    count = railSpecs.size,
+                    maxHeightDp = (maxHeight - RAIL_BOTTOM_PAD_DP.dp).value,
+                    spacerCount = railSpecs.count { it.spacer }
+                )
+            }
+            results(railFit)
+
+            // v1.2.2: 검색창 바로 위 오른쪽 끝에 뜨는 세로 버튼 줄(결과 목록 위에 겹쳐 목록 높이를 줄이지 않음).
+            if (railFit != null) {
+                SearchButtonRail(
+                    specs = railSpecs,
+                    fit = railFit,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(bottom = RAIL_BOTTOM_PAD_DP.dp, end = SearchButtons.RAIL_END_DP.dp)
+                )
+            }
+        }
+
+        if (status != null) status()
+        searchRow()
+    }
+}
 
 @Composable
 internal fun ResultList(

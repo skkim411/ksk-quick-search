@@ -310,4 +310,60 @@ object Prefs {
         context.kskStore.edit { prefs -> prefs[DRIVE_ACCESS] = token }
         forgetCached()
     }
+
+    // ---------------------------------------------------------------- 키보드 높이 기억 (v1.2.11)
+
+    /**
+     * v1.2.11: 마지막으로 확인한 **키보드 높이**(시스템 바 위로 더 올라온 순수 키보드 높이, px).
+     * [ImeHold] 가 이 값으로 아이콘 줄을 첫 프레임부터 최종 자리에 그립니다.
+     *
+     * 화면을 그리는 **첫 프레임**에 바로 읽어야 해서, 비동기로 읽는 DataStore 가 아니라
+     * SharedPreferences(동기 읽기)에 따로 둡니다. 앱이 뜰 때 [com.ksk.quicksearch.ui.RailWarmup] 이
+     * 한 번 읽어 메모리에 기억해 두므로, 그 뒤로는 디스크를 읽지 않습니다.
+     */
+    private const val IME_STORE = "ksk_ime"
+    private const val IME_BOTTOM_KEY = "last_ime_bottom_px"
+
+    /** 프로세스가 기억한 키보드 높이(px). 아직 읽은 적이 없으면 -1. */
+    @Volatile
+    private var rememberedImeBottomPx: Int = UNREAD_IME_PX
+
+    private const val UNREAD_IME_PX = -1
+
+    /** 기억해 둔 키보드 높이(px). 아직 읽지 않았으면 -1, 읽었지만 키보드가 없었으면 0. */
+    fun cachedImeBottomPx(): Int = rememberedImeBottomPx
+
+    /**
+     * 마지막으로 확인한 키보드 높이(px). 처음 부를 때만 디스크에서 읽고, 그 뒤로는 기억한 값을 씁니다.
+     * 값이 없으면 [ImeHold.UNKNOWN_PX] (0).
+     */
+    fun imeBottomPx(context: Context): Int {
+        val remembered = rememberedImeBottomPx
+        if (remembered >= 0) return remembered
+        val stored = runCatching {
+            context.applicationContext
+                .getSharedPreferences(IME_STORE, Context.MODE_PRIVATE)
+                .getInt(IME_BOTTOM_KEY, ImeHold.UNKNOWN_PX)
+        }.getOrDefault(ImeHold.UNKNOWN_PX).coerceAtLeast(0)
+        rememberedImeBottomPx = stored
+        return stored
+    }
+
+    /** 키보드가 다 올라온 뒤 실제 높이를 기억해 둡니다(다음에 켤 때 첫 프레임부터 씀). */
+    fun saveImeBottomPx(context: Context, px: Int) {
+        val value = px.coerceAtLeast(0)
+        rememberedImeBottomPx = value
+        runCatching {
+            context.applicationContext
+                .getSharedPreferences(IME_STORE, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(IME_BOTTOM_KEY, value)
+                .apply()
+        }
+    }
+
+    /** 기억한 키보드 높이를 잊습니다(테스트에서 초기 상태로 되돌릴 때). */
+    fun forgetImeBottomPx() {
+        rememberedImeBottomPx = UNREAD_IME_PX
+    }
 }
