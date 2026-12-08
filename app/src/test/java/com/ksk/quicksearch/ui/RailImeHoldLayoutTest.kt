@@ -35,6 +35,12 @@ import kotlin.math.roundToInt
  *
  * 그래서 여기서는 화면을 실제로 그려, 키보드가 오르는 여러 프레임(`0 → 기억한 높이`)에서
  * 아이콘 줄의 **Y 좌표·아래 위치·버튼 크기가 0px 도 달라지지 않는지** 못 박아 둡니다.
+ *
+ * v1.2.16(성국님 선택 2번): 고정 범위를 v1.2.13처럼 **아이콘 줄(+결과 영역)만** 으로 되돌렸습니다.
+ * 검색창은 예전처럼 키보드를 그대로 따라 올라가야 하고(키보드와 겹쳐 깜빡이지 않게),
+ * 아이콘 줄만 첫 프레임부터 최종 자리에 있습니다. 그래서 아래 두 가지를 함께 확인합니다.
+ *  ① 아이콘 줄은 `imeExtraPx` 0→900 동안 위치·높이 차이 0px
+ *  ② 검색창은 `imeExtraPx` 만큼 그대로 올라감
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "w411dp-h891dp-xxhdpi")
@@ -119,30 +125,72 @@ class RailImeHoldLayoutTest {
         composeRule.onNodeWithTag(SEARCH_ROW_TAG).fetchSemanticsNode().boundsInRoot.top.roundToInt()
 
     /**
-     * v1.2.14(성국님 "아직도 깜빡임이 고쳐지지 않았어"): 키보드가 올라오는 동안 아이콘 줄만 위에 떠 있고
-     * 검색창이 맨 아래에서 위로 기어 올라오면 화면 하단이 흔들려 보입니다.
-     * 이제 비워 둘 여백을 Column 전체에 넣어 **검색창도 첫 프레임부터 최종 자리**에 있습니다.
+     * v1.2.16(성국님 선택 2번 — v1.2.13 방식 복원): 검색창은 키보드와 함께 올라가야 합니다.
+     * v1.2.14~v1.2.15는 검색창까지 미리 띄워 두어(Column 전체 패딩) 키보드 애니메이션과 겹쳤고,
+     * 그게 깜빡임의 원인이었습니다. 이제 검색창은 **순수 imeExtraPx만큼** 위로 올라갑니다.
      */
     @Test
-    fun `키보드가 오르는 모든 프레임에서 검색창도 1px 움직이지 않는다`() {
+    fun `키보드가 오르면 검색창은 키보드 높이만큼 그대로 따라 올라간다`() {
         val scene = showScene()
-        val first = searchRowTop()
-        // 다 올라온 뒤(고정 해제)의 자리도 같아야 합니다.
-        val frames = listOf(0, 1, 60, 300, 450, 750, cached - 1, cached)
+        val atRest = searchRowTop()
+        val frames = listOf(1, 60, 300, 450, 750, cached - 1, cached)
         for (current in frames) {
             scene.ime.value = current
             composeRule.waitForIdle()
-            assertEquals(
-                "currentExtraImePx=$current 에서 검색창이 움직였습니다(첫 프레임 ${first}px → ${searchRowTop()}px)",
-                first,
-                searchRowTop()
+            val expected = atRest - current
+            val actual = searchRowTop()
+            println("v1.2.16 searchRow top(ime=$current)=${actual}px (기대 ${expected}px)")
+            assertTrue(
+                "currentExtraImePx=$current 에서 검색창이 키보드를 따라가지 않았습니다" +
+                    "(기대 ${expected}px · 실제 ${actual}px)",
+                kotlin.math.abs(actual - expected) <= 1
             )
         }
-        // 고정을 풀어도(키보드 높이 = 기억한 높이) 같은 자리입니다.
+        // 다 올라온 뒤 고정을 풀어도 검색창은 지금 키보드 높이를 그대로 따라갑니다.
         scene.reached.value = true
         composeRule.waitForIdle()
-        assertEquals("고정을 푼 뒤 검색창이 움직였습니다", first, searchRowTop())
-        println("v1.2.14 searchRow top=$first (고정 해제 후에도 같음)")
+        assertTrue(
+            "고정을 푼 뒤 검색창이 키보드 위 자리에서 벗어났습니다",
+            kotlin.math.abs(searchRowTop() - (atRest - cached)) <= 1
+        )
+    }
+
+    /**
+     * v1.2.16: 검색창은 따라 올라가는데 아이콘 줄만 제자리에 남아 있는지(둘을 함께 그려) 확인합니다.
+     * 키보드가 오르는 동안 아이콘 줄이 0px도 움직이지 않아야 깜빡임이 없습니다.
+     */
+    @Test
+    fun `키보드가 오르는 동안 아이콘 줄만 제자리에 있고 검색창은 올라간다`() {
+        val scene = showScene()
+        val railFirst = scene.at(0)
+        val rowFirst = searchRowTop()
+        var current = 0
+        for (frame in listOf(1, 120, 300, 600, cached)) {
+            current = frame
+            scene.ime.value = frame
+            composeRule.waitForIdle()
+            val rail = railBounds()
+            assertEquals(
+                "currentExtraImePx=$frame 에서 아이콘 줄 위쪽이 움직였습니다",
+                railFirst.first,
+                rail.first
+            )
+            assertEquals(
+                "currentExtraImePx=$frame 에서 아이콘 줄 아래쪽이 움직였습니다",
+                railFirst.second,
+                rail.second
+            )
+            assertEquals(
+                "currentExtraImePx=$frame 에서 아이콘 크기·간격이 바뀌었습니다",
+                railFirst.third,
+                rail.third
+            )
+            assertTrue(
+                "currentExtraImePx=$frame 에서 검색창이 올라가지 않았습니다",
+                kotlin.math.abs(searchRowTop() - (rowFirst - frame)) <= 1
+            )
+        }
+        println("v1.2.16 rail top=${railFirst.first} 고정 · searchRow ${rowFirst}px → $current 이동")
     }
 
     @Test

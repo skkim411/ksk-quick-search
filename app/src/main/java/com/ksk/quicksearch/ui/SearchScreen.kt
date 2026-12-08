@@ -106,6 +106,9 @@ import kotlinx.coroutines.withContext
  *      어떤 요소도 1px 움직이지 않습니다.
  *    ③ 첫 프레임 160ms 지연을 없애자마자 포커스·키보드를 요청합니다.
  *    ④ 여울·솔이 버튼은 피클 앱 아이콘 대신 **앱에 내장한 캐릭터 아이콘**([SearchButtons.builtInIcon])을 씁니다.
+ *  - v1.2.16(성국님 선택 2번 — v1.2.13 방식으로 복원): v1.2.14~v1.2.15는 ②처럼 비우는 여백을 Column
+ *    전체에 줘 검색창까지 미리 띄웠는데, 그게 오히려 키보드와 겹쳐 깜빡임을 다시 만들었습니다.
+ *    이제 **검색창은 키보드를 그대로 따라 올라가고, 아이콘 줄만 최종 자리에 고정**됩니다.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -524,10 +527,10 @@ private const val IME_HOLD_TIMEOUT_MS = 1200L
  * [holdPadPx] 는 키보드가 다 올라오기 전에 **화면 전체를 최종 자리에 미리 고정**하려고 아래에 더 비워
  * 두는 여백입니다. 키보드가 오르는 만큼 이 여백이 줄어들어 둘의 합(=화면 아래 기준선)이 일정합니다.
  *
- * v1.2.14(성국님 "아직도 깜빡임이 고쳐지지 않았어"): 이 합을 **Column 전체의 아래 패딩**으로 줍니다.
- * v1.2.13까지는 ime 패딩은 Column 전체에, holdPad 는 결과 상자에만 넣어, 검색창이 키보드를 따라
- * 아래에서 위로 기어 올라왔습니다(화면 하단이 흔들려 보임). 이제 첫 프레임부터 끝까지
- * **검색창·상태줄·아이콘 줄 어느 것도 1px 움직이지 않습니다.**
+ * v1.2.16(성국님 선택 2번 — v1.2.13 방식으로 복원): v1.2.14~v1.2.15는 둘의 합을 **Column 전체의 아래
+ * 패딩**으로 주어 검색창까지 미리 띄워 두었는데, 오히려 키보드 애니메이션과 겹쳐 깜빡임이 다시 생겼습니다.
+ * 이제 v1.2.13처럼 **검색창은 순수 imeExtraPx만 따라가고**(키보드 위에 그대로 붙음),
+ * **아이콘 줄·결과 영역만 holdPadPx로 최종 자리에 고정**됩니다(둘의 합이 기억한 키보드 높이로 일정).
  *
  * 두 값을 인자로 받는 이유: 테스트에서 첫 프레임(`imeExtraPx = 0` · `holdPadPx = 기억값`),
  * 중간 프레임, 다 올라온 프레임(`imeExtraPx = 기억값` · `holdPadPx = 0`)을 그대로 넣어,
@@ -544,23 +547,24 @@ internal fun SearchScaffold(
     searchRow: @Composable () -> Unit
 ) {
     val density = LocalDensity.current
-    // v1.2.14: 지금 키보드 + 더 비워 둘 여백 = 고정값(기억한 키보드 높이). 이 합을 Column 전체 아래
-    //  패딩으로 주면 검색창까지 함께 제자리에 있습니다.
-    val bottomPadPx = imeExtraPx + holdPadPx
+    // v1.2.16: 검색창은 순수 imeExtraPx만 따라 키보드 바로 위에 붙고(자연스럽게 올라옴),
+    //  아이콘 줄과 결과 영역만 holdPadPx로 최종 자리에 고정합니다(=v1.2.13 구조).
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(BgColor)
             .windowInsetsPadding(WindowInsets.systemBars)
-            .padding(bottom = with(density) { bottomPadPx.toDp() })
+            .padding(bottom = with(density) { imeExtraPx.toDp() })
     ) {
         // v1.2.8: 결과 목록과 세로 버튼 줄이 함께 쓰는 영역의 높이를 실제로 재서(BoxWithConstraints),
         // 그 안에 버튼 N개가 모두 들어가도록 크기를 정합니다.
-        // v1.2.11: 키보드가 오르는 동안에도 이 상자의 높이가 똑같도록 아래 여백을 전체 패딩에서 미리 뺐습니다.
+        // v1.2.11: 키보드가 오르는 동안에도 이 상자의 높이가 똑같도록 holdPadPx만큼 아래를 미리 비웁니다.
+        //  (imeExtraPx + holdPadPx 가 기억한 키보드 높이로 일정하므로 아이콘 줄의 자리·크기는 0px도 변하지 않음)
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .padding(bottom = with(density) { holdPadPx.toDp() })
         ) {
             // 줄 아래에 두는 여백(8dp)을 빼고 남은 높이가 버튼에 쓸 수 있는 자리입니다.
             val railFit = if (railSpecs.isEmpty()) {
