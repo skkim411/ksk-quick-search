@@ -12,7 +12,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import com.ksk.quicksearch.core.ImeHold
 import com.ksk.quicksearch.ui.theme.KskTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -110,84 +109,8 @@ class ReopenClearTest {
         )
     }
 
-    // ── v1.2.13: 복귀 때 아이콘 줄이 맨 아래에서 키보드 높이만큼 점프하던 깜빡임 ──────────────
-    //  성국님: "그리고 실행 시 깜빡임도 계속되는데 왜일까?"
-    //  이전 세션에서 imeReachedTarget = true 로 남아 있는데, 복귀 첫 프레임은 키보드가 아직 안 올라와
-    //  currentExtraImePx = 0 → holdPadPx = 0 (아이콘 줄이 화면 맨 아래). 그 뒤 LaunchedEffect 가
-    //  imeReachedTarget 을 내리면 다음 프레임에 키보드 높이만큼 위로 점프했습니다.
-
-    private val cachedImePx = 900
-
-    /** 검색 화면이 [clearTick] 과 키보드 고정을 처리하는 방식만 그대로 옮긴 최소 화면. */
-    @Composable
-    private fun ImeHarness(
-        reopenTick: Int,
-        currentImePx: Int,
-        legacyEffect: Boolean,
-        onHold: (Int) -> Unit
-    ) {
-        // 이전 세션에서는 키보드가 다 올라와 true 였던 상태로 시작합니다.
-        var imeReachedTarget by remember { mutableStateOf(true) }
-        if (!legacyEffect && rememberReopenCleared(reopenTick)) {
-            imeReachedTarget = false
-        }
-        if (legacyEffect) {
-            LaunchedEffect(reopenTick) {
-                if (reopenTick > 0) imeReachedTarget = false
-            }
-        }
-        val hold = ImeHold.holdPadPx(currentImePx, cachedImePx, imeReachedTarget)
-        onHold(hold)
-        Text("hold $hold")
-    }
-
-    /** 백그라운드에서 돌아온 뒤 **재구성마다 그려진 holdPadPx** 기록. */
-    private fun holdsAfterReopen(legacyEffect: Boolean): List<Int> {
-        var tick by mutableStateOf(0)
-        var keyboardUp by mutableStateOf(true)
-        val holds = ArrayList<Int>()
-        composeRule.setContent {
-            KskTheme {
-                ImeHarness(
-                    reopenTick = tick,
-                    currentImePx = if (keyboardUp) cachedImePx else 0,
-                    legacyEffect = legacyEffect
-                ) { holds.add(it) }
-            }
-        }
-        composeRule.waitForIdle()
-        val before = holds.size
-        assertTrue("처음 구성이 기록되지 않았습니다", before > 0)
-
-        // 돌아온 첫 프레임: 키보드는 아직 안 올라왔고, clearTick 이 올라갑니다.
-        keyboardUp = false
-        tick = 1
-        composeRule.waitForIdle()
-
-        val after = holds.drop(before)
-        assertTrue("복귀 뒤 재구성이 없습니다", after.isNotEmpty())
-        return after
-    }
-
-    @Test
-    fun `복귀 첫 재구성부터 키보드 높이를 붙잡아 아이콘 줄이 맨 아래로 떨어지지 않는다`() {
-        val holds = holdsAfterReopen(legacyEffect = false)
-        assertEquals(
-            "복귀 첫 재구성에 아이콘 줄이 맨 아래(holdPadPx=0)로 떨어졌습니다(기록: $holds)",
-            cachedImePx,
-            holds.first()
-        )
-        assertTrue(
-            "복귀 뒤 아이콘 줄이 제자리에 고정되지 않았습니다(기록: $holds)",
-            holds.all { it == cachedImePx }
-        )
-    }
-
-    /** 대조군: v1.2.12 방식은 첫 재구성 holdPadPx 가 0 이었다가 다음 재구성에 키보드 높이만큼 점프합니다. */
-    @Test
-    fun `예전 방식은 복귀 첫 재구성에 아이콘 줄이 맨 아래였다가 점프한다`() {
-        val holds = holdsAfterReopen(legacyEffect = true)
-        assertEquals("대조군은 첫 재구성에 holdPadPx 가 0 이어야 합니다(기록: $holds)", 0, holds.first())
-        assertTrue("대조군은 다음 재구성에 키보드 높이로 점프해야 합니다(기록: $holds)", holds.drop(1).contains(cachedImePx))
-    }
+    // ── v1.2.13까지 있던 "복귀 때 아이콘 줄이 맨 아래에서 점프" 검사 ──────────────────
+    //  v1.2.17(성국님 확정안 — 상단 기준 절대 Y좌표 고정)부터 아이콘 줄은 저장한 절대 좌표에 그려지고
+    //  키보드·검색창과 완전히 무관합니다. 그래서 holdPadPx 로 붙잡아 두던 계산이 없어졌고,
+    //  그 자리([RailAnchor])는 RailAnchorTest · RailAnchorLayoutTest 가 이어받았습니다.
 }

@@ -142,10 +142,11 @@ object Prefs {
     }
 
     /**
-     * v1.2.14: 기억해 둔 **키보드 높이**를 화면을 그리기 전에 메모리에 올려 둡니다.
-     * (SharedPreferences 동기 읽기 — [imeBottomPx] 와 같은 값이지만 첫 프레임 전에 읽어 둔다는 뜻을 드러냅니다.)
+     * v1.2.17: 기억해 둔 **아이콘 줄의 절대 위치**를 화면을 그리기 전에 메모리에 올려 둡니다.
+     * (SharedPreferences 동기 읽기 — 작은 값 세 개라 앱 시작을 막지 않으며, 이걸 불러 두면 첫 프레임부터
+     * 저장한 자리에 그릴 수 있습니다.)
      */
-    fun primeImeBottomPx(context: Context): Int = imeBottomPx(context)
+    fun primeRailAnchor(context: Context): RailAnchorState? = railAnchor(context)
 
     /** [primeSettingsBlocking] 이 기다려 주는 최대 시간(ms). */
     const val PRIME_TIMEOUT_MS = 400L
@@ -342,59 +343,81 @@ object Prefs {
         forgetCached()
     }
 
-    // ---------------------------------------------------------------- 키보드 높이 기억 (v1.2.11)
+    // ---------------------------------------------------------------- 아이콘 줄 절대 위치 (v1.2.17)
 
     /**
-     * v1.2.11: 마지막으로 확인한 **키보드 높이**(시스템 바 위로 더 올라온 순수 키보드 높이, px).
-     * [ImeHold] 가 이 값으로 아이콘 줄을 첫 프레임부터 최종 자리에 그립니다.
+     * v1.2.17: 아이콘 줄의 **절대 Y좌표**(화면 위 기준, px)와 그때의 가용 높이(dp), 그리고
+     * 어떤 버튼 구성에서 잰 값인지([key])를 함께 둡니다.
      *
      * 화면을 그리는 **첫 프레임**에 바로 읽어야 해서, 비동기로 읽는 DataStore 가 아니라
-     * SharedPreferences(동기 읽기)에 따로 둡니다. 앱이 뜰 때 [com.ksk.quicksearch.ui.RailWarmup] 이
-     * 한 번 읽어 메모리에 기억해 두므로, 그 뒤로는 디스크를 읽지 않습니다.
+     * SharedPreferences(동기 읽기)에 따로 둡니다. 앱이 뜰 때 [primeRailAnchor] 가 한 번 읽어
+     * 메모리에 기억해 두므로, 그 뒤로는 디스크를 읽지 않습니다.
+     *
+     * @param topPx 저장한 아이콘 줄의 위쪽 좌표(px). 화면 위에서 잰 절대값입니다.
+     * @param availDp 잴 때의 "검색창 위 공간" 높이(dp). 이 값으로 [RailFit] 을 계산해, 다음 실행부터는
+     *   키보드가 오르는 동안에도 버튼 크기가 매 프레임 바뀌지 않습니다.
+     * @param key [RailAnchor.key] — 버튼 수·빈 공간 수·화면 높이. 다르면 다시 잽니다.
      */
-    private const val IME_STORE = "ksk_ime"
-    private const val IME_BOTTOM_KEY = "last_ime_bottom_px"
+    data class RailAnchorState(val topPx: Int, val availDp: Int, val key: String)
 
-    /** 프로세스가 기억한 키보드 높이(px). 아직 읽은 적이 없으면 -1. */
+    private const val RAIL_STORE = "ksk_rail"
+    private const val RAIL_TOP_KEY = "rail_top_px"
+    private const val RAIL_AVAIL_KEY = "rail_avail_dp"
+    private const val RAIL_FIT_KEY = "rail_key"
+
+    /** 프로세스가 기억한 아이콘 줄 위치. 아직 읽은 적이 없으면 [railAnchorRead] 가 false. */
     @Volatile
-    private var rememberedImeBottomPx: Int = UNREAD_IME_PX
+    private var rememberedRailAnchor: RailAnchorState? = null
 
-    private const val UNREAD_IME_PX = -1
-
-    /** 기억해 둔 키보드 높이(px). 아직 읽지 않았으면 -1, 읽었지만 키보드가 없었으면 0. */
-    fun cachedImeBottomPx(): Int = rememberedImeBottomPx
+    @Volatile
+    private var railAnchorRead = false
 
     /**
-     * 마지막으로 확인한 키보드 높이(px). 처음 부를 때만 디스크에서 읽고, 그 뒤로는 기억한 값을 씁니다.
-     * 값이 없으면 [ImeHold.UNKNOWN_PX] (0).
+     * 저장해 둔 아이콘 줄 위치. 처음 부를 때만 디스크에서 읽고, 그 뒤로는 기억한 값을 씁니다.
+     * 저장한 적이 없으면(최초 실행) null 입니다.
      */
-    fun imeBottomPx(context: Context): Int {
-        val remembered = rememberedImeBottomPx
-        if (remembered >= 0) return remembered
-        val stored = runCatching {
-            context.applicationContext
-                .getSharedPreferences(IME_STORE, Context.MODE_PRIVATE)
-                .getInt(IME_BOTTOM_KEY, ImeHold.UNKNOWN_PX)
-        }.getOrDefault(ImeHold.UNKNOWN_PX).coerceAtLeast(0)
-        rememberedImeBottomPx = stored
-        return stored
+    fun railAnchor(context: Context): RailAnchorState? {
+        if (railAnchorRead) return rememberedRailAnchor
+        val prefs = runCatching {
+            context.applicationContext.getSharedPreferences(RAIL_STORE, Context.MODE_PRIVATE)
+        }.getOrNull()
+        val top = prefs?.getInt(RAIL_TOP_KEY, -1) ?: -1
+        val avail = prefs?.getInt(RAIL_AVAIL_KEY, -1) ?: -1
+        val key = prefs?.getString(RAIL_FIT_KEY, null).orEmpty()
+        rememberedRailAnchor = if (top >= 0 && avail > 0 && key.isNotEmpty()) {
+            RailAnchorState(top, avail, key)
+        } else {
+            null
+        }
+        railAnchorRead = true
+        return rememberedRailAnchor
     }
 
-    /** 키보드가 다 올라온 뒤 실제 높이를 기억해 둡니다(다음에 켤 때 첫 프레임부터 씀). */
-    fun saveImeBottomPx(context: Context, px: Int) {
-        val value = px.coerceAtLeast(0)
-        rememberedImeBottomPx = value
+    /** 측정한 아이콘 줄 위치를 기억해 둡니다(다음에 켤 때 첫 프레임부터 이 자리에 그립니다). */
+    fun saveRailAnchor(context: Context, anchor: RailAnchorState) {
+        rememberedRailAnchor = anchor
+        railAnchorRead = true
         runCatching {
             context.applicationContext
-                .getSharedPreferences(IME_STORE, Context.MODE_PRIVATE)
+                .getSharedPreferences(RAIL_STORE, Context.MODE_PRIVATE)
                 .edit()
-                .putInt(IME_BOTTOM_KEY, value)
+                .putInt(RAIL_TOP_KEY, anchor.topPx.coerceAtLeast(0))
+                .putInt(RAIL_AVAIL_KEY, anchor.availDp.coerceAtLeast(0))
+                .putString(RAIL_FIT_KEY, anchor.key)
                 .apply()
         }
     }
 
-    /** 기억한 키보드 높이를 잊습니다(테스트에서 초기 상태로 되돌릴 때). */
-    fun forgetImeBottomPx() {
-        rememberedImeBottomPx = UNREAD_IME_PX
+    /** 기억한 아이콘 줄 위치를 잊습니다(테스트·버튼 구성 초기화 때). */
+    fun forgetRailAnchor(context: Context) {
+        rememberedRailAnchor = null
+        railAnchorRead = true
+        runCatching {
+            context.applicationContext
+                .getSharedPreferences(RAIL_STORE, Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .apply()
+        }
     }
 }

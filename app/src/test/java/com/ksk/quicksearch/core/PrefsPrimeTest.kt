@@ -1,11 +1,11 @@
 package com.ksk.quicksearch.core
 
 import android.app.Application
-import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -13,11 +13,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * v1.2.14: 검색 화면이 **그려지기 전에** 설정·키보드 높이를 동기로 읽어 두는지 확인합니다.
+ * v1.2.14~v1.2.17: 검색 화면이 **그려지기 전에** 설정·아이콘 줄 위치를 동기로 읽어 두는지 확인합니다.
  *
  * 성국님 증상: "아직도 깜빡임이 고쳐지지 않았어". 콜드 스타트에서 설정을 읽기 전 첫 프레임들에는
- * 버튼 줄이 비었다가 나타나고(팝인), 기억한 키보드 높이를 모른 채 그려 아이콘 줄이 아래에서
- * 위로 올라왔습니다. `SearchActivity.onCreate` 가 `setContent` 전에 이 두 값을 읽습니다.
+ * 버튼 줄이 비었다가 나타나고(팝인), 아이콘 줄의 자리를 모른 채 그리면 위에서 아래로 튀었습니다.
+ * `SearchActivity.onCreate` 가 `setContent` 전에 이 값들을 읽습니다.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -27,8 +27,7 @@ class PrefsPrimeTest {
 
     @After
     fun tearDown() {
-        Prefs.forgetImeBottomPx()
-        context.getSharedPreferences("ksk_ime", Context.MODE_PRIVATE).edit().clear().commit()
+        Prefs.forgetRailAnchor(context)
     }
 
     @Test
@@ -39,9 +38,12 @@ class PrefsPrimeTest {
     }
 
     @Test
-    fun `기억해 둔 키보드 높이를 그리기 전에 바로 돌려준다`() {
-        Prefs.forgetImeBottomPx()
-        Prefs.saveImeBottomPx(context, 903)
-        assertEquals("기억한 키보드 높이(px)", 903, Prefs.primeImeBottomPx(context))
+    fun `저장해 둔 아이콘 줄 위치를 그리기 전에 바로 돌려준다`() {
+        Prefs.forgetRailAnchor(context)
+        assertNull("최초 실행에는 저장값이 없습니다", Prefs.primeRailAnchor(context))
+
+        val anchor = Prefs.RailAnchorState(topPx = 812, availDp = 545, key = RailAnchor.key(7, 0, 891))
+        Prefs.saveRailAnchor(context, anchor)
+        assertEquals("그리기 전에 바로 쓸 수 있어야 합니다", anchor, Prefs.primeRailAnchor(context))
     }
 }

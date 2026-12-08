@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -40,8 +41,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.ksk.quicksearch.R
 import com.ksk.quicksearch.core.AppSettings
@@ -49,6 +53,7 @@ import com.ksk.quicksearch.core.Formatters
 import com.ksk.quicksearch.core.ImeHold
 import com.ksk.quicksearch.core.Kind
 import com.ksk.quicksearch.core.Openers
+import com.ksk.quicksearch.core.RailAnchor
 import com.ksk.quicksearch.core.Prefs
 import com.ksk.quicksearch.core.SearchButtons
 import com.ksk.quicksearch.core.RailFit
@@ -73,6 +78,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /**
  * 검색 화면.
@@ -109,6 +115,10 @@ import kotlinx.coroutines.withContext
  *  - v1.2.16(성국님 선택 2번 — v1.2.13 방식으로 복원): v1.2.14~v1.2.15는 ②처럼 비우는 여백을 Column
  *    전체에 줘 검색창까지 미리 띄웠는데, 그게 오히려 키보드와 겹쳐 깜빡임을 다시 만들었습니다.
  *    이제 **검색창은 키보드를 그대로 따라 올라가고, 아이콘 줄만 최종 자리에 고정**됩니다.
+ *  - v1.2.17(성국님 확정안 — 상단 기준 절대 Y좌표 고정): 키보드 높이를 따라가며 붙잡아 두는 방식을
+ *    모두 없앴습니다. 아이콘 줄은 **화면 위에서 잰 절대 Y좌표**에 그립니다([RailAnchor]).
+ *    처음 한 번은 화면 맨 위에 그린 뒤, 키보드가 열려 자리가 잡히면 그 자리를 저장만 하고,
+ *    다음부터는 앱을 열자마자 첫 프레임부터 그 자리에 고정해 키보드·검색창과 완전히 무관하게 둡니다.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -136,42 +146,26 @@ fun SearchRoute(
     var readyTick by remember { mutableIntStateOf(0) }
     var sheetKind by remember { mutableStateOf<String?>(null) }
 
-    // v1.2.11: 켤 때 키보드가 올라오는 동안 아이콘 줄이 밀려 올라오며 깜박이지 않도록, 키보드가 다
-    //  올라와 고정을 풀어도 되는지(imeReachedTarget)를 기억합니다(켜거나 돌아올 때는 false).
-    // v1.2.13: 이 값을 아래 비우기 블록보다 **위에서** 선언해, 복귀 첫 프레임에 함께 내립니다.
-    var imeReachedTarget by remember { mutableStateOf(false) }
-
-    // v1.2.14: 이번에 열린 뒤 키보드가 **한 번이라도 올라온 것을 봤는지**. 사용자가 키보드를 먼저 내리면
-    //  (다 올라오기 전에) 그때는 바로 고정을 풀어, 화면이 비어 있는 위쪽에 남아 있지 않게 합니다.
-    var sawIme by remember { mutableStateOf(false) }
-
     // v1.2.12: 앱으로 다시 들어온 프레임에 **그리기 전에** 검색어·결과를 비웁니다.
     //  (LaunchedEffect 는 첫 프레임 뒤에 돌아 이전 화면이 잠깐 보였습니다.)
     if (rememberReopenCleared(clearTick)) {
         query = ""
         outcome = null
         sheetKind = null
-        // v1.2.13(성국님 "그리고 실행 시 깜빡임도 계속되는데 왜일까?"): 예전에는 이 값을
-        //  `LaunchedEffect(clearTick)` 안에서만 내려, 복귀 첫 프레임에는 이전 세션의 true 가 그대로
-        //  남았습니다. 그 프레임은 키보드가 아직 안 올라와 currentExtraImePx = 0 이므로
-        //  holdPadPx = 0 → 아이콘 줄을 화면 맨 아래에 그렸다가, 효과가 돈 다음 프레임에 키보드 높이만큼
-        //  위로 점프했습니다(그 점프가 깜빡임). 이제 **그리기 전에** 함께 내려 첫 프레임부터 제자리입니다.
-        imeReachedTarget = false
-        sawIme = false
     }
 
-    // v1.2.11: 켤 때 키보드가 올라오는 동안 아이콘 줄이 민려 올라오며 깜박이지 않도록, 마지막으로 확인한
-    //  키보드 높이를 첫 프레임부터 쓸 수 있게 읽어 둡니다(Prefs · RailWarmup 이 앱 시작 때 기억해 둔 값).
-    //  - currentExtraImePx: 지금 시스템 바 위로 올라온 순수 키보드 높이(px)
-    //  - cachedExtraImePx: 지난번에 확인해 저장한 키보드 높이(px)
-    //  - imeReachedTarget: 키보드가 다 올라와 고정을 풀어도 되는가(위에서 선언 · 복귀 프레임에 내림)
+    // v1.2.17(성국님 확정안 — 상단 기준 절대 Y좌표 고정): 아이콘 줄은 이제 키보드·검색창과 완전히
+    //  무관합니다. 저장해 둔 절대 Y좌표([Prefs.railAnchor])가 있으면 첫 프레임부터 그 자리에 그대로
+    //  그리고, 없으면(최초 실행 또는 버튼 구성 변경) 화면 맨 위에 그린 뒤 키보드가 다 올라온 순간의
+    //  자리를 재서 저장만 합니다(이번 화면은 움직이지 않음). 자세한 규칙은 [RailAnchor].
+    //  - currentExtraImePx: 검색창을 키보드 바로 위에 붙이는 데만 씁니다.
     val density = LocalDensity.current
     val systemBarsBottomPx = WindowInsets.systemBars.getBottom(density)
     val currentExtraImePx =
         ImeHold.extraImePx(WindowInsets.ime.getBottom(density), systemBarsBottomPx)
-    var cachedExtraImePx by remember { mutableIntStateOf(Prefs.imeBottomPx(context)) }
-    // 키보드가 오르기 전까지 더 비워 둘 아래 여백 — 오르는 만큼 줄어서 아이콘 줄이 그 자리에 멈춥니다.
-    val holdPadPx = ImeHold.holdPadPx(currentExtraImePx, cachedExtraImePx, imeReachedTarget)
+    // 저장 값은 버튼 구성·화면 높이가 같을 때만 씁니다(아니면 다시 잽니다).
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val storedRailAnchor = remember { Prefs.railAnchor(context) }
 
     // v1.2.14: 여울·솔이는 노션 `📥 Raw > 11` 의 캐릭터 아이콘을 **앱에 내장**해 그립니다.
     //  설치된 피클 앱 아이콘을 PackageManager 로 읽어 색만 입히던 v1.2.9~v1.2.13 과 달리,
@@ -251,49 +245,10 @@ fun SearchRoute(
     //  처리하고, 이 효과는 포커스·키보드만 맡습니다.
     LaunchedEffect(clearTick) {
         if (clearTick == 0) return@LaunchedEffect
-        // v1.2.11: 다시 앞으로 나올 때도 키보드가 올라오는 동안 아이콘 줄을 최종 자리에 고정합니다.
-        // v1.2.13: 고정 해제(imeReachedTarget = false)는 위 비우기 블록에서 **첫 프레임 전에** 이미 했습니다.
-        // v1.2.14: 40ms 기다리지 않고 바로 포커스·키보드를 요청합니다(고정 덕분에 움직이지 않습니다).
+        // v1.2.17: 아이콘 줄은 저장한 절대 좌표에 있으므로 키보드가 올라와도 움직이지 않습니다.
+        //  검색창만 키보드를 따라 올라갑니다.
         requestSearchFocus(focusRequester)
         onShowKeyboard()
-    }
-
-    // v1.2.11: 키보드가 다 올라온 값이 더 이상 커지지 않으면 고정을 풀어, 키보드를 내릴 때는 아이콘 줄이
-    //  검색창과 함께 내려오게 합니다. 그때 실제 높이가 기억한 값과 다르면 새로 저장합니다.
-    // v1.2.14: **다 올라왔을 때만** 풉니다. v1.2.13까지는 currentExtraImePx > 0 이면 180ms 뒤 무조건
-    //  풀어, 키보드가 중간 높이에서 180ms 만 머물러도 아이콘 줄이 맨 아래로 떨어졌다가 다시 튀어 올랐습니다.
-    LaunchedEffect(currentExtraImePx, imeReachedTarget) {
-        if (imeReachedTarget) return@LaunchedEffect
-        if (currentExtraImePx <= 0) {
-            // 키보드가 내려간 상태. 이번에 한 번 올라온 걸 봤다면(사용자가 내린 것) 바로 풉니다.
-            if (sawIme) imeReachedTarget = true
-            return@LaunchedEffect
-        }
-        sawIme = true
-        delay(IME_SETTLE_MS)
-        if (imeReachedTarget) return@LaunchedEffect
-        // 기억한 높이에 거의 닿지 않았으면 아직 오르는 중 — 붙잡아 둡니다(떨어졌다 튀는 깜빡임 방지).
-        if (!ImeHold.isReachedTarget(currentExtraImePx, cachedExtraImePx)) return@LaunchedEffect
-        imeReachedTarget = true
-        if (ImeHold.shouldRemember(currentExtraImePx, cachedExtraImePx)) {
-            Prefs.saveImeBottomPx(context, currentExtraImePx)
-        }
-        cachedExtraImePx = currentExtraImePx
-    }
-
-    // v1.2.14: 그래도 영원히 붙잡지 않도록, 화면이 (다시) 열린 뒤 [IME_HOLD_TIMEOUT_MS] 가 지나면
-    //  지금 높이 그대로 풉니다. 기억한 키보드 높이가 실제와 크게 다른 기기, 하드웨어 키보드,
-    //  "키보드가 끝내 안 올라오는" 환경(예전 IME_NO_KEYBOARD_MS 갈래)까지 이 한 가지로 덮습니다.
-    val latestImePx by rememberUpdatedState(currentExtraImePx)
-    LaunchedEffect(clearTick) {
-        if (imeReachedTarget) return@LaunchedEffect
-        delay(IME_HOLD_TIMEOUT_MS)
-        if (imeReachedTarget) return@LaunchedEffect
-        imeReachedTarget = true
-        if (ImeHold.shouldRemember(latestImePx, cachedExtraImePx)) {
-            Prefs.saveImeBottomPx(context, latestImePx)
-        }
-        cachedExtraImePx = latestImePx
     }
 
     // v1.2.5: 이미 떠 있는 상태에서 딥링크·검색 인텐트로 검색어가 들어오면 그 검색어로 시작합니다.
@@ -338,10 +293,19 @@ fun SearchRoute(
         buildRailSpecs(context, loaded, query)
     } ?: emptyList()
 
+    // v1.2.17: 저장한 절대 위치가 지금 버튼 구성·화면 높이에 그대로 쓸 수 있는 값인지 확인합니다.
+    val railRestKey = RailAnchor.key(
+        count = railSpecs.size,
+        spacerCount = railSpecs.count { it.spacer },
+        screenHeightDp = screenHeightDp
+    )
+    val railAnchor = storedRailAnchor?.takeIf { it.key == railRestKey }
+
     SearchScaffold(
         railSpecs = railSpecs,
         imeExtraPx = currentExtraImePx,
-        holdPadPx = holdPadPx,
+        railAnchor = railAnchor,
+        railRestKey = railRestKey,
         results = { railFit ->
             val current = outcome
             when {
@@ -359,9 +323,9 @@ fun SearchRoute(
                 else -> ResultList(
                     modifier = Modifier.fillMaxSize(),
                     outcome = current,
-                    // v1.2.2: 세로 버튼 줄에 마지막 결과 카드가 가리지 않도록 그 높이만큼 아래 여백을 둡니다.
-                    // v1.2.8: 버튼이 작아지면 여백도 같이 줄어듭니다(항상 전부 보이므로 높이 제한은 없앴습니다).
-                    bottomInset = railFit?.bottomInsetDp ?: 0,
+                    // v1.2.17: 아이콘 줄이 검색창 위가 아니라 화면 위쪽 고정 자리로 옮겨졌으므로
+                    //  목록 아래를 비워 둘 필요가 없습니다(오른쪽 자리만 계속 비워 둡니다).
+                    bottomInset = 0,
                     // v1.2.5: 연락처 전화·문자·카톡 버튼이 세로 버튼 줄과 겹치지 않게 오른쪽을 비웁니다.
                     endInsetDp = railFit?.endInsetDp ?: 12,
                     onOpen = { openHit(it) },
@@ -421,7 +385,10 @@ fun SearchRoute(
 }
 
 /**
- * 검색창 바로 위 오른쪽 끝의 **세로 버튼 줄** (v1.2.2 → v1.2.8).
+ * 오른쪽 끝의 **세로 버튼 줄** (v1.2.2 → v1.2.8 → v1.2.17).
+ *
+ * v1.2.16까지는 검색창 바로 위(`BottomEnd`)에 붙어 있었는데, v1.2.17부터는 화면 위에서 잰
+ * **절대 Y좌표**([RailAnchor])에 그립니다(자리는 [SearchScaffold] 가 정해 넘깁니다).
  *
  * 설정에서 켠 버튼만 `구글 → 지도 → 증권 → 쇼핑 → 법령 → 여울 → 솔이 → 감지된 앱` 순서로 위에서 아래로 쌓입니다.
  * v1.2.8: `···` 더보기를 없앴습니다. 켜 둔 버튼과 빈 공간은 **항상 전부** 그려지고,
@@ -503,52 +470,49 @@ internal class SearchButtonSpec(
     val onClick: () -> Unit = {}
 )
 
-/** 검색창과 버튼 줄 사이에 두는 아래 여백(dp). 이만큼을 뺀 높이가 버튼에 쓸 수 있는 자리입니다. */
+/** 검색창과 버튼 줄 사이에 두는 아래 여백(dp). 최초 측정 때 줄의 최하단을 이만큼 띄웁니다. */
 private const val RAIL_BOTTOM_PAD_DP = 8
 
 /**
- * v1.2.14: 키보드 높이가 이 시간(ms) 동안 그대로여도, **기억한 높이의 85%** 에 닿지 않았으면 고정을 풀지 않습니다.
- * 키보드는 보통 150~250ms 에 걸쳐 올라오며 그동안 값이 매 프레임 바뀌므로, 조용해진 뒤에 판단합니다.
+ * v1.2.17: 최초 실행에서 **키보드가 다 올라와 자리가 잡혔다**고 볼 때까지 기다리는 시간(ms).
+ * 키보드는 150~250ms 에 걸쳐 올라오며 그동안 검색창 위 공간이 매 프레임 바뀌므로,
+ * 값이 이만큼 조용해진 뒤에 한 번 재서 저장합니다.
  */
-private const val IME_SETTLE_MS = 180L
+private const val RAIL_SETTLE_MS = 180L
 
 /**
- * v1.2.14: 화면이 (다시) 열린 뒤 이 시간(ms)이 지나면 지금 높이 그대로 고정을 풉니다.
- * 키보드가 아예 안 올라오는 환경(하드웨어 키보드), 기억한 높이와 실제가 크게 다른 기기까지 덮는 안전장치입니다.
- * (v1.2.13까지 쓰던 IME_NO_KEYBOARD_MS = 900ms 를 이 하나로 합쳤습니다.)
- */
-private const val IME_HOLD_TIMEOUT_MS = 1200L
-
-/**
- * v1.2.11: 검색 화면의 세로 배치 — 위쪽 결과 영역(아이콘 줄 포함) + 상태줄 + 맨 아래 검색창.
+ * v1.2.17(성국님 확정안 — 상단 기준 절대 Y좌표 고정): 검색 화면의 세로 배치 —
+ * 위쪽 결과 영역(아이콘 줄 포함) + 상태줄 + 맨 아래 검색창.
  *
  * [imeExtraPx] 는 **시스템 바 위로 더 올라온 키보드 높이(px)** 로, 화면 아래를 그만큼 비워 검색창을
- * 키보드 바로 위에 붙입니다(v1.2.10까지의 `WindowInsets.systemBars ∪ ime` 와 같은 결과).
- * [holdPadPx] 는 키보드가 다 올라오기 전에 **화면 전체를 최종 자리에 미리 고정**하려고 아래에 더 비워
- * 두는 여백입니다. 키보드가 오르는 만큼 이 여백이 줄어들어 둘의 합(=화면 아래 기준선)이 일정합니다.
+ * 키보드 바로 위에 붙입니다(검색창은 예전처럼 키보드를 그대로 따라 올라갔다 내려옵니다).
  *
- * v1.2.16(성국님 선택 2번 — v1.2.13 방식으로 복원): v1.2.14~v1.2.15는 둘의 합을 **Column 전체의 아래
- * 패딩**으로 주어 검색창까지 미리 띄워 두었는데, 오히려 키보드 애니메이션과 겹쳐 깜빡임이 다시 생겼습니다.
- * 이제 v1.2.13처럼 **검색창은 순수 imeExtraPx만 따라가고**(키보드 위에 그대로 붙음),
- * **아이콘 줄·결과 영역만 holdPadPx로 최종 자리에 고정**됩니다(둘의 합이 기억한 키보드 높이로 일정).
+ * 아이콘 줄은 더 이상 검색창에 붙어 있지 않습니다([RailAnchor]).
+ *  - [railAnchor] 가 있으면(두 번째 실행부터) 앱을 열자마자 **첫 프레임부터** 저장된 절대 Y좌표
+ *    (`Alignment.TopEnd` + `offset`)에 그립니다. 키보드가 오르내려도 1px도 움직이지 않습니다.
+ *  - 없으면(최초 실행) 화면 맨 위([RailAnchor.TOP_PAD_DP])에 그려 두고, 키보드가 다 올라와
+ *    자리가 [railSettleMs] 동안 잡히면 그때 잰 값으로 저장만 합니다. **이번 화면은 움직이지 않습니다.**
  *
- * 두 값을 인자로 받는 이유: 테스트에서 첫 프레임(`imeExtraPx = 0` · `holdPadPx = 기억값`),
- * 중간 프레임, 다 올라온 프레임(`imeExtraPx = 기억값` · `holdPadPx = 0`)을 그대로 넣어,
- * **아이콘 줄과 검색창의 자리가 1px도 달라지지 않는지** 실제로 그려서 확인하기 위해서입니다.
+ * [railRestKey] 는 버튼 수·빈 공간 수·화면 높이로 만든 키입니다. 저장한 값이 지금 구성과 다르면
+ * 쓰지 않고 새로니다(호출하는 쪽에서 `takeIf { it.key == railRestKey }` 로 걸러 넘깁니다).
  */
 @Composable
 internal fun SearchScaffold(
     railSpecs: List<SearchButtonSpec>,
     imeExtraPx: Int,
-    holdPadPx: Int,
+    railAnchor: Prefs.RailAnchorState?,
+    railRestKey: String,
     modifier: Modifier = Modifier,
+    railSettleMs: Long = RAIL_SETTLE_MS,
     results: @Composable BoxWithConstraintsScope.(RailFit.Fit?) -> Unit,
     status: (@Composable () -> Unit)? = null,
     searchRow: @Composable () -> Unit
 ) {
     val density = LocalDensity.current
-    // v1.2.16: 검색창은 순수 imeExtraPx만 따라 키보드 바로 위에 붙고(자연스럽게 올라옴),
-    //  아이콘 줄과 결과 영역만 holdPadPx로 최종 자리에 고정합니다(=v1.2.13 구조).
+    val context = LocalContext.current
+    val bottomPadPx = with(density) { RAIL_BOTTOM_PAD_DP.dp.roundToPx() }
+    val minTopPx = with(density) { RailAnchor.TOP_PAD_DP.dp.roundToPx() }
+    // 검색창은 순수 imeExtraPx만 따라 키보드 바로 위에 붙습니다(아이콘 줄과 무관).
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -558,35 +522,62 @@ internal fun SearchScaffold(
     ) {
         // v1.2.8: 결과 목록과 세로 버튼 줄이 함께 쓰는 영역의 높이를 실제로 재서(BoxWithConstraints),
         // 그 안에 버튼 N개가 모두 들어가도록 크기를 정합니다.
-        // v1.2.11: 키보드가 오르는 동안에도 이 상자의 높이가 똑같도록 holdPadPx만큼 아래를 미리 비웁니다.
-        //  (imeExtraPx + holdPadPx 가 기억한 키보드 높이로 일정하므로 아이콘 줄의 자리·크기는 0px도 변하지 않음)
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(bottom = with(density) { holdPadPx.toDp() })
         ) {
-            // 줄 아래에 두는 여백(8dp)을 빼고 남은 높이가 버튼에 쓸 수 있는 자리입니다.
+            val boxHeightPx = with(density) { maxHeight.roundToPx() }
+            // v1.2.17: 저장한 가용 높이(rail_avail_dp)가 있으면 그 값으로 크기를 정해, 다음 실행부터는
+            //  키보드가 오르는 동안에도 버튼 크기·간격이 매 프레임 바뀌지 않게 합니다.
+            val fitMaxHeightDp = railAnchor
+                ?.let { (it.availDp - RAIL_BOTTOM_PAD_DP).toFloat() }
+                ?: (maxHeight - RAIL_BOTTOM_PAD_DP.dp).value
             val railFit = if (railSpecs.isEmpty()) {
                 null
             } else {
                 RailFit.fit(
                     count = railSpecs.size,
-                    maxHeightDp = (maxHeight - RAIL_BOTTOM_PAD_DP.dp).value,
+                    maxHeightDp = fitMaxHeightDp,
                     spacerCount = railSpecs.count { it.spacer }
                 )
             }
             results(railFit)
 
-            // v1.2.2: 검색창 바로 위 오른쪽 끝에 뜨는 세로 버튼 줄(결과 목록 위에 겹쳐 목록 높이를 줄이지 않음).
+            // v1.2.17: 오른쪽 아이콘 줄 — 검색창이 아니라 **화면 위에서 잰 절대 Y좌표**에 그립니다.
             if (railFit != null) {
+                var railHeightPx by remember(railSpecs.size) { mutableIntStateOf(0) }
                 SearchButtonRail(
                     specs = railSpecs,
                     fit = railFit,
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(bottom = RAIL_BOTTOM_PAD_DP.dp, end = SearchButtons.RAIL_END_DP.dp)
+                        .align(Alignment.TopEnd)
+                        .offset { IntOffset(0, railAnchor?.topPx ?: minTopPx) }
+                        .padding(end = SearchButtons.RAIL_END_DP.dp)
+                        .onSizeChanged { railHeightPx = it.height }
                 )
+
+                // v1.2.17: 최초 실행(저장 값 없음) — 키보드가 다 올라와 자리가 잡힌 뒤, 줄의 최하단이
+                //  검색창 바로 위에 오는 Y좌표를 계산해 **저장만** 합니다. 이번 화면은 위쪽에 그대로 둡니다.
+                if (railAnchor == null) {
+                    val latestBoxPx by rememberUpdatedState(boxHeightPx)
+                    val latestRailPx by rememberUpdatedState(railHeightPx)
+                    LaunchedEffect(imeExtraPx, boxHeightPx, railHeightPx) {
+                        if (imeExtraPx <= 0 || railHeightPx <= 0) return@LaunchedEffect
+                        if (railSettleMs > 0) delay(railSettleMs)
+                        val box = latestBoxPx
+                        val rail = latestRailPx
+                        if (box <= 0 || rail <= 0) return@LaunchedEffect
+                        Prefs.saveRailAnchor(
+                            context,
+                            Prefs.RailAnchorState(
+                                topPx = RailAnchor.targetTopPx(box, rail, bottomPadPx, minTopPx),
+                                availDp = (box / density.density).roundToInt(),
+                                key = railRestKey
+                            )
+                        )
+                    }
+                }
             }
         }
 

@@ -19,8 +19,9 @@ import kotlinx.coroutines.launch
  * 그래서 앱이 뜨자마자 아래 세 가지를 백그라운드에서 준비합니다.
  *
  *  1. 설정([Prefs.settings]) — 검색 화면 첫 프레임부터 실제 버튼 구성·순서로 그립니다.
- *  2. 마지막 키보드 높이([Prefs.imeBottomPx], v1.2.11) — 첫 프레임부터 아이콘 줄을 키보드가 다 올라온
- *     자리에 그려, 키보드가 오르는 동안 아이콘 줄이 밀려 올라오며 깜빡이지 않게 합니다.
+ *  2. 마지막으로 확인한 아이콘 줄의 절대 위치([Prefs.railAnchor], v1.2.17) — 첫 프레임부터 저장된
+ *     자리에 그려, 키보드·검색창과 무관하게 아이콘 줄이 1px도 움직이지 않게 합니다.
+ *     (v1.2.11~v1.2.16은 키보드 높이를 기억해 아이콘 줄을 붙잡아 두는 방식을 썼습니다.)
  *  3. 피클 앱 패키지([AppIndexer.pickleIconPackage]) — 여울·솔이 버튼을 **누를 때** 여는 앱을 찾는 값입니다.
  *     v1.2.14부터 버튼 아이콘은 앱에 내장한 그림을 쓰므로 아이콘 준비에는 필요 없지만, 첫 탭이 빨라지게 남겨 둡니다.
  *  4. 아이콘([AppIconStore.preload]) — 설치 앱 아이콘을 미리 읽어, 첫 프레임부터 바로 그립니다.
@@ -34,9 +35,9 @@ object RailWarmup {
 
     fun warm(context: Context) {
         val app = context.applicationContext
-        // v1.2.11: 기억해 둔 키보드 높이는 화면이 그려지기 전(첫 프레임)에 바로 써야 해서 여기서
-        //  동기로 한 번 읽어 둡니다(SharedPreferences — 작은 값 하나라 앱 시작을 막지 않습니다).
-        runCatching { Prefs.imeBottomPx(app) }
+        // v1.2.17: 아이콘 줄의 저장된 절대 위치는 화면이 그려지기 전(첫 프레임)에 바로 써야 해서 여기서
+        //  동기로 한 번 읽어 둡니다(SharedPreferences — 작은 값 세 개라 앱 시작을 막지 않습니다).
+        runCatching { Prefs.primeRailAnchor(app) }
         scope.launch {
             val settings = runCatching { Prefs.settings(app) }.getOrNull()
             runCatching { AppIndexer.pickleIconPackage(app) }
