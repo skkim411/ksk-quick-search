@@ -125,6 +125,14 @@ fun SearchRoute(
     var readyTick by remember { mutableIntStateOf(0) }
     var sheetKind by remember { mutableStateOf<String?>(null) }
 
+    // v1.2.12: 앱으로 다시 들어온 프레임에 **그리기 전에** 검색어·결과를 비웁니다.
+    //  (LaunchedEffect 는 첫 프레임 뒤에 돌아 이전 화면이 잠깐 보였습니다.)
+    if (rememberReopenCleared(clearTick)) {
+        query = ""
+        outcome = null
+        sheetKind = null
+    }
+
     // v1.2.11: 켤 때 키보드가 올라오는 동안 아이콘 줄이 민려 올라오며 깜박이지 않도록, 마지막으로 확인한
     //  키보드 높이를 첫 프레임부터 쓸 수 있게 읽어 둡니다(Prefs · RailWarmup 이 앱 시작 때 기억해 둔 값).
     //  - currentExtraImePx: 지금 시스템 바 위로 올라온 순수 키보드 높이(px)
@@ -220,11 +228,12 @@ fun SearchRoute(
 
     // v1.2.5: 백그라운드/다른 앱에서 돌아올 때마다 검색어를 비우고 키보드를 바로 올립니다.
     // 색인·프로세스는 그대로라 다시 여는 속도는 v1.2.4와 같습니다.
+    // v1.2.12(성국님 지적 "열 때마다 검색창 초기화해서 그런지 깜빡임"): 비우는 일을 LaunchedEffect 에
+    //  맡기면 효과는 **첫 프레임이 그려진 뒤**에 돌아, 이전 검색어와 결과가 1~2프레임 보였다가
+    //  사라지는 깜빡임이 생깁니다. 그래서 비우기는 컴포지션 안에서 곧바로(아래 [rememberReopenCleared])
+    //  처리하고, 이 효과는 포커스·키보드만 맡습니다.
     LaunchedEffect(clearTick) {
         if (clearTick == 0) return@LaunchedEffect
-        query = ""
-        outcome = null
-        sheetKind = null
         // v1.2.11: 다시 앞으로 나올 때도 키보드가 올라오는 동안 아이콘 줄을 최종 자리에 고정합니다.
         imeReachedTarget = false
         delay(40)
@@ -690,6 +699,25 @@ private fun canDial(hit: Hit): Boolean = supportsPhoneActions(hit.kind) && hit.r
 
 /** 카톡 버튼은 연락처 항목에만 달립니다(통화기록·문자는 번호만 있어 친구를 특정할 수 없음). */
 private fun supportsKakao(kind: String): Boolean = kind == Kind.CONTACT
+
+/**
+ * v1.2.12: 앱이 다시 앞으로 나올 때([clearTick] 이 커질 때) **이번 컴포지션에서 곧바로** 알려 줍니다.
+ *
+ * 성국님 지적: "열 때 마다 검색창 초기화해서 그런지 깜빡임이 있는데 이것은 해결할 수 없을까?"
+ *  - 원인: 비우기를 `LaunchedEffect(clearTick)` 에 맡기면, 효과는 **첫 프레임을 그린 다음**에야 돌아
+ *    이전 검색어와 결과 목록이 1~2프레임 보였다가 한 번에 지워졌습니다.
+ *  - 해결: 컴포지션 중에 값을 비교해 바로 `true` 를 돌려주고, 호출한 쪽이 그 자리에서(query = "") 비웁니다.
+ *    그래서 **복귀 첫 프레임부터** 빈 검색창입니다.
+ *
+ * [clearTick] 이 0(처음 켜는 중)이면 아무것도 비우지 않습니다.
+ */
+@Composable
+internal fun rememberReopenCleared(clearTick: Int): Boolean {
+    var handled by remember { mutableIntStateOf(clearTick) }
+    if (handled == clearTick) return false
+    handled = clearTick
+    return clearTick > 0
+}
 
 /**
  * v1.2.10: 검색창 위 **세로 버튼 줄**에 그릴 버튼 목록을 만듭니다.

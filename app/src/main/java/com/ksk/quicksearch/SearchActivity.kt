@@ -24,6 +24,11 @@ import com.ksk.quicksearch.ui.theme.KskTheme
  *  - 다른 앱·홈에 갔다가 돌아옴(`onStop` → `onStart`): [clearTick]을 올려 검색어를 비웁니다.
  *  - 설정 화면에서 돌아옴: 설정을 바꾸던 중이라 검색어를 그대로 둡니다([preparingSettings]).
  *  - 이미 떠 있는 상태에서 위젯·타일로 다시 부름(`onNewIntent`): 검색어를 비웁니다.
+ *
+ * v1.2.12(성국님 지적 "열 때마다 검색창 초기화해서 그런지 깜빡임"): [clearTick] 을 올리는 시점을
+ * **나가는 순간(`onStop`)** 으로 앞당겼습니다. 돌아오는 `onStart` 에서 올리면 액티비티가 이미
+ * 이전 화면을 그린 뒤라 한 프레임 늦습니다. 화면이 안 보일 때 미리 비워 두면, 돌아오는
+ * **첫 프레임부터** 빈 검색창이 그려집니다(검색 화면 쪽도 `LaunchedEffect` 대신 컴포지션 중에 비웁니다).
  */
 class SearchActivity : ComponentActivity() {
 
@@ -74,20 +79,22 @@ class SearchActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // 백그라운드에서 다시 앞으로 나왔을 때만 검색어를 비웁니다(첫 실행·설정 복귀는 그대로).
+        // 백그라운드에서 다시 앞으로 나왔을 때만 상태를 정리합니다.
+        // v1.2.12: 검색어를 비우는 [clearTick] 은 나갈 때(onStop) 이미 올려 두었습니다.
         if (wasStopped) {
             wasStopped = false
-            if (preparingSettings) {
-                preparingSettings = false
-            } else {
-                clearTick.intValue += 1
-            }
+            preparingSettings = false
         }
     }
 
     override fun onStop() {
         super.onStop()
         wasStopped = true
+        // v1.2.12: 화면이 가려지는 순간 검색어를 비워, 돌아올 때 첫 프레임부터 빈 검색창이게 합니다.
+        //  설정 화면으로 갈 때는(preparingSettings) 그대로 둡니다.
+        if (!preparingSettings) {
+            clearTick.intValue += 1
+        }
     }
 
     override fun onResume() {

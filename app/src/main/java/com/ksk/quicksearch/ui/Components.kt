@@ -83,6 +83,12 @@ import kotlinx.coroutines.withContext
  *   그 자체가 원형인 아이콘용).
  * @param pending v1.2.10: 아이콘을 아직 읽는 중이라는 뜻. 이때는 글자·심볼 폴백을 그리지 않고
  *   **빈 자리만** 두어, 켤 때 잉크(글자·심볼)가 번쩍였다가 아이콘으로 바뀌는 잔상이 생기지 않게 합니다.
+ *
+ * v1.2.12(성국님 지시): 오른쪽 아이콘은 **군더더기 배경·테두리 없이 버튼 안 최대 크기**로 그립니다.
+ *  - [appIcon] 은 [AppIconStore.prepare] 가 여백을 걷어내고 심볼만 채워 둔 그림이라, 원형 심볼(크롬)은
+ *    버튼 원을 가득 채우고 원형이 아닌 심볼(유튜브·네이버지도)은 비율 그대로 최대 크기로 그려집니다.
+ *    잘라 내면 모양이 망가지므로 **원형으로 자르지 않습니다**(투명한 모서리는 배경이 비칩니다).
+ *  - 벡터 심볼 폴백도 18/34 → 21/34 로 키워, 원형 테두리 안에서 조금 더 크게 보이게 했습니다.
  */
 @Composable
 fun RailButton(
@@ -122,9 +128,10 @@ fun RailButton(
             contentScale = ContentScale.Fit,
             // v1.2.9: 피클 원본 아이콘은 모양·눈·명암을 그대로 두고 색만 곱해서 입힙니다(Modulate).
             colorFilter = appIconTint?.let { appIconColorFilter(it) },
+            // v1.2.12: 원형으로 자르지 않고, 다듬어 둔 심볼을 버튼 크기에 꽉 맞춰 그립니다.
+            //  (원형 심볼은 원 그대로, 사각·둥근사각 심볼은 모양 그대로 최대 크기)
             modifier = Modifier
                 .size(sizeDp.dp)
-                .clip(CircleShape)
                 .clickable(onClickLabel = label) { onClick() }
         )
         return
@@ -133,6 +140,8 @@ fun RailButton(
     val stroke = (sizeDp / 34f * 1.5f).coerceAtLeast(1f)
 
     // v1.2.10: 정부 상징처럼 그 자체가 원형인 아이콘 — 외곽선 없이 버튼을 가득 채웁니다.
+    // v1.2.12: 원형으로 잘라 내지 않습니다. 정부 상징은 가장자리까지 그림이 닿아, 원으로 자르면
+    //  테두리 픽셀이 계단처럼 깎여 나갑니다(모양 훼손 금지).
     if (fullBleed && iconRes != null) {
         Image(
             painter = painterResource(id = iconRes),
@@ -140,7 +149,6 @@ fun RailButton(
             contentScale = ContentScale.Fit,
             modifier = Modifier
                 .size(sizeDp.dp)
-                .clip(CircleShape)
                 .clickable(onClickLabel = label) { onClick() }
         )
         return
@@ -160,7 +168,8 @@ fun RailButton(
                 painter = painterResource(id = iconRes),
                 contentDescription = label,
                 tint = iconTint,
-                modifier = Modifier.size((sizeDp * 18f / 34f).dp)
+                // v1.2.12: 18/34 → 21/34 — 테두리 원 안에서 심볼을 조금 더 크게.
+                modifier = Modifier.size((sizeDp * 21f / 34f).dp)
             )
             !letter.isNullOrBlank() -> Text(
                 text = letter,

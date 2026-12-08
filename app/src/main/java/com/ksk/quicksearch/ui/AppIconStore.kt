@@ -1,10 +1,17 @@
 package com.ksk.quicksearch.ui
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.drawable.Drawable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.core.graphics.drawable.toBitmap
+import com.ksk.quicksearch.core.IconTrim
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * v1.2.10: 우측 세로 버튼 줄 아이콘을 **프로세스에 한 번만** 읽어 두는 기억 장치.
@@ -152,12 +159,71 @@ object AppIconStore {
      */
     private fun read(context: Context, packageName: String): ImageBitmap? {
         val icon = runCatching {
-            context.packageManager.getApplicationIcon(packageName)
-                .toBitmap(ICON_PX, ICON_PX)
-                .asImageBitmap()
+            prepare(context.packageManager.getApplicationIcon(packageName))
         }.getOrNull()
         if (icon != null) put(packageName, icon) else putMissing(packageName)
         return icon
+    }
+
+    /**
+     * v1.2.12: 읽은 아이콘을 **버튼에 꼭 맞는 그림**으로 다듬습니다.
+     *
+     *  - 원본 비율을 지켜 [ICON_PX] 정사각형 가운데에 그립니다(늘려서 찌그러뜨리지 않음).
+     *  - 가장자리에서 이어진 배경색(AdaptiveIcon 의 흰색·회색 여백)을 투명하게 지우고,
+     *    남은 심볼의 경계 상자만 잘라 다시 정사각형 가운데에 채웁니다.
+     *
+     * 그래서 크롬처럼 **원형**인 심볼은 버튼 원을 가득 채우고, 유튜브·네이버지도처럼 **원형이 아닌**
+     * 심볼은 흰 배경 없이 비율 그대로 버튼 안 최대 크기로 그려집니다(성국님 v1.2.12 지시).
+     */
+    fun prepare(drawable: Drawable): ImageBitmap {
+        val canvasBitmap = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(canvasBitmap)
+        val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: ICON_PX
+        val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: ICON_PX
+        val scale = min(ICON_PX.toFloat() / width, ICON_PX.toFloat() / height)
+        val drawnWidth = max(1, (width * scale).toInt())
+        val drawnHeight = max(1, (height * scale).toInt())
+        val left = (ICON_PX - drawnWidth) / 2
+        val top = (ICON_PX - drawnHeight) / 2
+        drawable.setBounds(left, top, left + drawnWidth, top + drawnHeight)
+        drawable.draw(canvas)
+        return prepare(canvasBitmap)
+    }
+
+    /** v1.2.12: 이미 그린 비트맵에서 배경 여백을 걷어내고 심볼만 최대 크기로 다시 담습니다. */
+    fun prepare(source: Bitmap): ImageBitmap {
+        val width = source.width
+        val height = source.height
+        if (width <= 0 || height <= 0) return source.asImageBitmap()
+        val pixels = IntArray(width * height)
+        source.getPixels(pixels, 0, width, 0, 0, width, height)
+        val trimmed = IconTrim.trim(pixels, width, height)
+        if (!trimmed.backgroundRemoved && !trimmed.cropped) return source.asImageBitmap()
+
+        val box = trimmed.content
+        val content = Bitmap.createBitmap(box.width, box.height, Bitmap.Config.ARGB_8888)
+        val row = IntArray(box.width)
+        for (y in 0 until box.height) {
+            val start = (box.top + y) * width + box.left
+            System.arraycopy(trimmed.pixels, start, row, 0, box.width)
+            content.setPixels(row, 0, box.width, 0, y, box.width, 1)
+        }
+
+        // 남은 심볼을 [ICON_PX] 정사각형 가운데에 비율 그대로 꽉 차게 그립니다.
+        val out = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888)
+        val side = max(box.width, box.height).toFloat()
+        val scale = ICON_PX / side
+        val dstWidth = max(1, (box.width * scale).toInt())
+        val dstHeight = max(1, (box.height * scale).toInt())
+        val dstLeft = (ICON_PX - dstWidth) / 2
+        val dstTop = (ICON_PX - dstHeight) / 2
+        Canvas(out).drawBitmap(
+            content,
+            Rect(0, 0, box.width, box.height),
+            Rect(dstLeft, dstTop, dstLeft + dstWidth, dstTop + dstHeight),
+            Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        )
+        return out.asImageBitmap()
     }
 
     private fun key(packageName: String): String = packageName.trim()
