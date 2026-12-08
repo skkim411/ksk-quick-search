@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -465,9 +467,10 @@ fun kindIcon(kind: String): Int = when (kind) {
 fun KindMark(kind: String) {
     Box(
         modifier = Modifier
-            .size(27.dp)
+            .size(KIND_MARK_DP.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(ChipColor),
+            .background(ChipColor)
+            .testTag(TAG_KIND_MARK),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -477,6 +480,104 @@ fun KindMark(kind: String) {
             modifier = Modifier.size(15.dp)
         )
     }
+}
+
+/** 결과 줄 왼쪽 아이콘 자리의 한 변(dp). 앱 아이콘·연락처 사진도 같은 크기를 씁니다. */
+val KIND_MARK_DP = 27
+
+internal const val TAG_KIND_MARK = "kindMark"
+internal const val TAG_HIT_APP_ICON = "hitAppIcon"
+internal const val TAG_HIT_CONTACT_PHOTO = "hitContactPhoto"
+
+/**
+ * v1.2.19: 결과 줄 왼쪽의 [KindMark] 자리를 **실제 그림**으로 채웁니다(성국님 지시).
+ *
+ *  - 앱([Kind.APP]): [AppIconStore] 에서 그 패키지의 실제 아이콘을 백그라운드에서 한 번 읽어
+ *    메모리에 기억하고, 다듬은 그림([AppIconStore.prepare] — 무채색 배경 제거·최대 비율 확대)을
+ *    [KindMark] 와 같은 27dp 자리에 그립니다.
+ *  - 연락처([Kind.CONTACT]): [ContactPhotoStore] 에서 등록된 프로필 사진을 백그라운드에서 읽어
+ *    **원형**(`CircleShape` · `ContentScale.Crop`)으로 같은 27dp 자리에 그립니다.
+ *  - 그 밖의 종류, 로드 전, 미설치·사진 없음·읽기 실패: 기존 [KindMark] 폴백.
+ *
+ * 색인 단계에서는 아무것도 읽지 않으므로 검색·색인 속도에는 영향이 없습니다.
+ */
+@Composable
+fun HitMark(hit: Hit) {
+    when (hit.kind) {
+        Kind.APP -> {
+            val icon = rememberHitAppIcon(hit.ref)
+            if (icon != null) {
+                Image(
+                    bitmap = icon,
+                    contentDescription = Kind.label(hit.kind),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .size(KIND_MARK_DP.dp)
+                        .testTag(TAG_HIT_APP_ICON)
+                )
+            } else {
+                KindMark(hit.kind)
+            }
+        }
+        Kind.CONTACT -> {
+            val photo = rememberContactPhoto(hit.sourceKey)
+            if (photo != null) {
+                Box(
+                    modifier = Modifier
+                        .size(KIND_MARK_DP.dp)
+                        .clip(CircleShape)
+                        .testTag(TAG_HIT_CONTACT_PHOTO)
+                ) {
+                    Image(
+                        bitmap = photo,
+                        contentDescription = hit.title.ifBlank { Kind.label(hit.kind) },
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            } else {
+                KindMark(hit.kind)
+            }
+        }
+        else -> KindMark(hit.kind)
+    }
+}
+
+/**
+ * v1.2.19: 앱 결과 한 줄에 쓸 실제 아이콘. 캐시에 있으면 **첫 프레임부터** 그대로 쓰고,
+ * 처음 보는 패키지만 백그라운드([Dispatchers.IO])에서 한 번 읽습니다.
+ *
+ * 미설치·읽기 실패는 [AppIconStore] 가 "없음"으로 확정하므로 다시 읽지 않고 [KindMark] 폴백이 유지됩니다.
+ */
+@Composable
+internal fun rememberHitAppIcon(packageName: String): ImageBitmap? {
+    val key = packageName.trim()
+    if (key.isEmpty()) return null
+    val context = LocalContext.current
+    var icon by remember(key) { mutableStateOf(AppIconStore.icon(key)) }
+    LaunchedEffect(key) {
+        if (icon != null || AppIconStore.isMissing(key)) return@LaunchedEffect
+        val loaded = withContext(Dispatchers.IO) { AppIconStore.load(context, listOf(key)) }
+        if (loaded != null) icon = loaded
+    }
+    return icon
+}
+
+/**
+ * v1.2.19: 연락처 결과 한 줄에 쓸 프로필 사진. [rememberHitAppIcon] 과 같은 규칙입니다.
+ * 색인 `sourceKey`(`contact:<id>`)에서 연락처 id 를 꺼내 읽고, 사진이 없으면 null(→ [KindMark] 폴백).
+ */
+@Composable
+internal fun rememberContactPhoto(sourceKey: String): ImageBitmap? {
+    val contactId = ContactPhotoStore.contactIdOf(sourceKey) ?: return null
+    val context = LocalContext.current
+    var photo by remember(contactId) { mutableStateOf(ContactPhotoStore.photo(contactId)) }
+    LaunchedEffect(contactId) {
+        if (photo != null || ContactPhotoStore.isKnown(contactId)) return@LaunchedEffect
+        val loaded = withContext(Dispatchers.IO) { ContactPhotoStore.load(context, contactId) }
+        if (loaded != null) photo = loaded
+    }
+    return photo
 }
 
 private fun metaLine(hit: Hit): String {
@@ -509,7 +610,7 @@ fun HitCard(
             .padding(start = 0.dp, end = 11.dp, top = 3.dp, bottom = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        KindMark(hit.kind)
+        HitMark(hit)
         Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {
             Text(
