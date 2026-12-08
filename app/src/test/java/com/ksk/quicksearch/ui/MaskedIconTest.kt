@@ -300,4 +300,95 @@ class MaskedIconTest {
     fun `무채색 판정 기준이 IconTrim 과 같다`() {
         assertEquals(26, IconTrim.NEUTRAL_SPREAD)
     }
+
+    /**
+     * v1.2.13: 성국님께 보여 드릴 **비교 그림**을 남깁니다.
+     * 왼쪽 = 실기기가 돌려주는 모양(스쿼클 + 흰 배경 판), 오른쪽 = v1.2.13 이 버튼에 그리는 모습.
+     */
+    @Test
+    fun `v1213 실기기 아이콘 전후 비교 그림을 남긴다`() {
+        val cases = listOf(
+            "크롬" to maskedBitmap { canvas, size ->
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+                paint.color = blue
+                canvas.drawCircle(size / 2f, size / 2f, size * 0.30f, paint)
+                paint.color = chromeRed
+                canvas.drawArc(
+                    RectF(size / 2f - size * 0.30f, size / 2f - size * 0.30f,
+                        size / 2f + size * 0.30f, size / 2f + size * 0.30f),
+                    200f, 140f, true, paint
+                )
+                paint.color = white
+                canvas.drawCircle(size / 2f, size / 2f, size * 0.10f, paint)
+            },
+            "유튜브" to maskedBitmap { canvas, size ->
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+                paint.color = 0xFFFF0000.toInt()
+                canvas.drawRoundRect(
+                    RectF(size * 0.18f, size * 0.33f, size * 0.82f, size * 0.67f),
+                    size * 0.08f, size * 0.08f, paint
+                )
+                paint.color = white
+                canvas.drawPath(
+                    android.graphics.Path().apply {
+                        moveTo(size * 0.44f, size * 0.42f)
+                        lineTo(size * 0.44f, size * 0.58f)
+                        lineTo(size * 0.58f, size * 0.50f)
+                        close()
+                    }, paint
+                )
+            },
+            "네이버지도" to maskedBitmap(plate = green) { canvas, size ->
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+                paint.color = white
+                canvas.drawCircle(size / 2f, size / 2f, size * 0.18f, paint)
+            }
+        )
+
+        val cell = 120
+        val gap = 16
+        val nameCol = 74
+        val header = 26
+        val sheet = Bitmap.createBitmap(
+            nameCol + cell * 2 + gap * 3,
+            header + (cell + gap) * cases.size + gap,
+            Bitmap.Config.ARGB_8888
+        )
+        val canvas = Canvas(sheet)
+        canvas.drawColor(0xFF121212.toInt())
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = white
+            textSize = 16f
+        }
+        val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+            color = 0xFF3A3A3A.toInt()
+        }
+        val firstColumn = gap + nameCol
+        val secondColumn = firstColumn + cell + gap
+        canvas.drawText("실기기 원본", firstColumn.toFloat(), 20f, textPaint)
+        canvas.drawText("v1.2.13", secondColumn.toFloat(), 20f, textPaint)
+        cases.forEachIndexed { index, (name, raw) ->
+            val prepared = AppIconStore.prepare(raw).asAndroidBitmap()
+            val top = header + index * (cell + gap)
+            canvas.drawText(name, gap.toFloat(), (top + cell / 2f).toFloat(), textPaint)
+            val left = firstColumn.toFloat()
+            val right = (firstColumn + cell).toFloat()
+            val bottomEdge = (top + cell).toFloat()
+            canvas.drawBitmap(raw, null, RectF(left, top.toFloat(), right, bottomEdge), null)
+            canvas.drawRect(left, top.toFloat(), right, bottomEdge, framePaint)
+            canvas.drawBitmap(
+                prepared,
+                null,
+                RectF(secondColumn.toFloat(), top.toFloat(), (secondColumn + cell).toFloat(), bottomEdge),
+                null
+            )
+            canvas.drawRect(secondColumn.toFloat(), top.toFloat(), (secondColumn + cell).toFloat(), bottomEdge, framePaint)
+        }
+        val out = java.io.File("build/test-artifacts/allinone-v1213-masked-icons.png")
+        out.parentFile?.mkdirs()
+        java.io.FileOutputStream(out).use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue("비교 그림을 남기지 못했습니다", out.length() > 0)
+    }
 }
