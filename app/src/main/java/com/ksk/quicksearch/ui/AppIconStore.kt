@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -37,6 +38,15 @@ object AppIconStore {
 
     /** 아이콘 비트맵 한 변(px). 예전 `rememberAppIcon` 과 같은 크기로, 모양이 달라지지 않습니다. */
     const val ICON_PX = 144
+
+    /** v1.2.13: AdaptiveIcon 배경 레이어의 대표 색을 볼 때 그리는 크기(px). */
+    private const val LAYER_PROBE_PX = 48
+
+    /** v1.2.13: 무채색(흰색·회색·검정) 판정 허용 폭 — [IconTrim] 과 같은 기준입니다. */
+    private const val NEUTRAL_SPREAD = IconTrim.NEUTRAL_SPREAD
+
+    /** v1.2.13: 이 알파보다 진한 픽셀이 하나라도 있어야 그린 것이 있다고 봅니다. */
+    private const val ALPHA_SOLID = 8
 
     /** 패키지명 → 읽어 둔 아이콘. */
     private val icons = ConcurrentHashMap<String, ImageBitmap>()
@@ -176,6 +186,13 @@ object AppIconStore {
      * 심볼은 흰 배경 없이 비율 그대로 버튼 안 최대 크기로 그려집니다(성국님 v1.2.12 지시).
      */
     fun prepare(drawable: Drawable): ImageBitmap {
+        // v1.2.13: AdaptiveIcon 은 **전경(foreground) 레이어만** 따로 그리면 스쿼클 마스크·흰 배경 판 없이
+        //  순수 심볼만 나옵니다. 배경 레이어가 무채색(흰색·회색·검정)일 때만 그렇게 하고, 브랜드 색
+        //  배경(네이버지도 초록 등)이면 아이콘 자체이므로 기존처럼 전체를 그려 테두리만 정리합니다.
+        if (drawable is AdaptiveIconDrawable) {
+            prepareAdaptive(drawable)?.let { return it }
+        }
+
         val canvasBitmap = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(canvasBitmap)
         val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: ICON_PX
@@ -188,6 +205,82 @@ object AppIconStore {
         drawable.setBounds(left, top, left + drawnWidth, top + drawnHeight)
         drawable.draw(canvas)
         return prepare(canvasBitmap)
+    }
+
+    /**
+     * v1.2.13: AdaptiveIcon 전용 — 배경 레이어가 무채색이면 **전경 심볼만** 그려 최대 크기로 담습니다.
+     *
+     * 삼성 One UI 등 실제 기기에서는 `getApplicationIcon` 이 스쿼클 마스크가 씌워진 아이콘을 돌려주어
+     * 네 모서리가 항상 투명합니다. 그래서 배경 판이 안쪽에 숨어 v1.2.12 의 모서리 검사로는 지울 수
+     * 없었습니다(크롬·유튜브·네이버맵이 하나도 커지지 않음). 전경 레이어만 그리면 마스크도 흰 판도
+     * 없이 심볼만 남아, 여백을 잘라 [ICON_PX] 를 가득 채웁니다.
+     *
+     * @return 전경 레이어를 그릴 수 없으면 null(호출한 쪽이 기존 방식으로 그립니다).
+     */
+    private fun prepareAdaptive(drawable: AdaptiveIconDrawable): ImageBitmap? {
+        val background = drawable.background ?: return null
+        val foreground = drawable.foreground ?: return null
+        if (!isNeutralPlate(background)) return null
+        return drawLayer(foreground)
+    }
+
+    /**
+     * v1.2.13: 배경 레이어의 **대표 색(안쪽 픽셀)** 이 무채색인가.
+     *
+     * 흰색·회색·검정 판이면 군더더기 배경이므로 전경만 씁니다. 색이 있으면(브랜드 색) 아이콘
+     * 자체일 수 있어 건드리지 않습니다. 사진·그라데이션 배경도 색이 있는 것으로 봅니다(90% 이상 무채색일 때만 참).
+     */
+    private fun isNeutralPlate(background: Drawable): Boolean {
+        val size = LAYER_PROBE_PX
+        val probe = runCatching {
+            Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).also { bitmap ->
+                val canvas = Canvas(bitmap)
+                background.setBounds(0, 0, size, size)
+                background.draw(canvas)
+            }
+        }.getOrNull() ?: return false
+        val pixels = IntArray(size * size)
+        probe.getPixels(pixels, 0, size, 0, 0, size, size)
+        var opaque = 0
+        var neutral = 0
+        for (y in size / 5 until size * 4 / 5) {
+            for (x in size / 5 until size * 4 / 5) {
+                val pixel = pixels[y * size + x]
+                val alpha = (pixel ushr 24) and 0xFF
+                if (alpha <= 8) continue
+                opaque++
+                val r = (pixel shr 16) and 0xFF
+                val g = (pixel shr 8) and 0xFF
+                val b = pixel and 0xFF
+                if (maxOf(r, g, b) - minOf(r, g, b) <= NEUTRAL_SPREAD) neutral++
+            }
+        }
+        return opaque > 0 && neutral * 10 >= opaque * 9
+    }
+
+    /**
+     * v1.2.13: 레이어 하나만(전경 심볼) 그려 여백을 걷어내고 [ICON_PX] 최대 크기로 담습니다.
+     *
+     * @return 그린 것이 없으면 null(빈 아이콘을 만들지 않습니다).
+     */
+    private fun drawLayer(layer: Drawable): ImageBitmap? {
+        val size = ICON_PX * 2
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val width = layer.intrinsicWidth.takeIf { it > 0 } ?: size
+        val height = layer.intrinsicHeight.takeIf { it > 0 } ?: size
+        val scale = min(size.toFloat() / width, size.toFloat() / height)
+        val drawnWidth = max(1, (width * scale).toInt())
+        val drawnHeight = max(1, (height * scale).toInt())
+        val left = (size - drawnWidth) / 2
+        val top = (size - drawnHeight) / 2
+        layer.setBounds(left, top, left + drawnWidth, top + drawnHeight)
+        layer.draw(canvas)
+
+        val pixels = IntArray(size * size)
+        bitmap.getPixels(pixels, 0, size, 0, 0, size, size)
+        if (pixels.none { ((it ushr 24) and 0xFF) > ALPHA_SOLID }) return null
+        return prepare(bitmap)
     }
 
     /** v1.2.12: 이미 그린 비트맵에서 배경 여백을 걷어내고 심볼만 최대 크기로 다시 담습니다. */

@@ -125,25 +125,35 @@ fun SearchRoute(
     var readyTick by remember { mutableIntStateOf(0) }
     var sheetKind by remember { mutableStateOf<String?>(null) }
 
+    // v1.2.11: 켤 때 키보드가 올라오는 동안 아이콘 줄이 밀려 올라오며 깜박이지 않도록, 키보드가 다
+    //  올라와 고정을 풀어도 되는지(imeReachedTarget)를 기억합니다(켜거나 돌아올 때는 false).
+    // v1.2.13: 이 값을 아래 비우기 블록보다 **위에서** 선언해, 복귀 첫 프레임에 함께 내립니다.
+    var imeReachedTarget by remember { mutableStateOf(false) }
+
     // v1.2.12: 앱으로 다시 들어온 프레임에 **그리기 전에** 검색어·결과를 비웁니다.
     //  (LaunchedEffect 는 첫 프레임 뒤에 돌아 이전 화면이 잠깐 보였습니다.)
     if (rememberReopenCleared(clearTick)) {
         query = ""
         outcome = null
         sheetKind = null
+        // v1.2.13(성국님 "그리고 실행 시 깜빡임도 계속되는데 왜일까?"): 예전에는 이 값을
+        //  `LaunchedEffect(clearTick)` 안에서만 내려, 복귀 첫 프레임에는 이전 세션의 true 가 그대로
+        //  남았습니다. 그 프레임은 키보드가 아직 안 올라와 currentExtraImePx = 0 이므로
+        //  holdPadPx = 0 → 아이콘 줄을 화면 맨 아래에 그렸다가, 효과가 돈 다음 프레임에 키보드 높이만큼
+        //  위로 점프했습니다(그 점프가 깜빡임). 이제 **그리기 전에** 함께 내려 첫 프레임부터 제자리입니다.
+        imeReachedTarget = false
     }
 
     // v1.2.11: 켤 때 키보드가 올라오는 동안 아이콘 줄이 민려 올라오며 깜박이지 않도록, 마지막으로 확인한
     //  키보드 높이를 첫 프레임부터 쓸 수 있게 읽어 둡니다(Prefs · RailWarmup 이 앱 시작 때 기억해 둔 값).
     //  - currentExtraImePx: 지금 시스템 바 위로 올라온 순수 키보드 높이(px)
     //  - cachedExtraImePx: 지난번에 확인해 저장한 키보드 높이(px)
-    //  - imeReachedTarget: 키보드가 다 올라와 고정을 풀어도 되는가(켜거나 돌아올 때는 false)
+    //  - imeReachedTarget: 키보드가 다 올라와 고정을 풀어도 되는가(위에서 선언 · 복귀 프레임에 내림)
     val density = LocalDensity.current
     val systemBarsBottomPx = WindowInsets.systemBars.getBottom(density)
     val currentExtraImePx =
         ImeHold.extraImePx(WindowInsets.ime.getBottom(density), systemBarsBottomPx)
     var cachedExtraImePx by remember { mutableIntStateOf(Prefs.imeBottomPx(context)) }
-    var imeReachedTarget by remember { mutableStateOf(false) }
     // 키보드가 오르기 전까지 더 비워 둘 아래 여백 — 오르는 만큼 줄어서 아이콘 줄이 그 자리에 멈춥니다.
     val holdPadPx = ImeHold.holdPadPx(currentExtraImePx, cachedExtraImePx, imeReachedTarget)
 
@@ -235,7 +245,7 @@ fun SearchRoute(
     LaunchedEffect(clearTick) {
         if (clearTick == 0) return@LaunchedEffect
         // v1.2.11: 다시 앞으로 나올 때도 키보드가 올라오는 동안 아이콘 줄을 최종 자리에 고정합니다.
-        imeReachedTarget = false
+        // v1.2.13: 고정 해제(imeReachedTarget = false)는 위 비우기 블록에서 **첫 프레임 전에** 이미 했습니다.
         delay(40)
         focusRequester.requestFocus()
         onShowKeyboard()
