@@ -2,6 +2,7 @@ package com.ksk.quicksearch.search
 
 import com.ksk.quicksearch.core.Chosung
 import com.ksk.quicksearch.core.Kind
+import com.ksk.quicksearch.core.PhoneDial
 import com.ksk.quicksearch.data.Hit
 import com.ksk.quicksearch.data.SearchDatabase
 import com.ksk.quicksearch.data.Section
@@ -107,6 +108,8 @@ class SearchEngine(private val db: SearchDatabase) {
         }
 
         val wantPhone = plan.isPhone && plan.digits.length >= 3
+        // v1.2.20: 숫자로 걸린 연락처 수를 따로 셉니다 — 이게 0이면 "입력한 번호로 바로 전화" 폴백 행을 띄웁니다.
+        var contactDigitHits = 0
         // v1.1.5: 앱 단축어 비교용 검색어(공백 제거·소문자·자모 통일)
         val compactQuery = Chosung.compactQuery(raw)
         val buckets = HashMap<String, ArrayList<Candidate>>(9)
@@ -117,6 +120,7 @@ class SearchEngine(private val db: SearchDatabase) {
         for (entry in entries) {
             if (wantPhone && entry.hasPhoneKind && entry.digits.contains(plan.digits)) {
                 phoneTotal++
+                if (entry.kind == Kind.CONTACT) contactDigitHits++
                 if (phone.size < PHONE_FETCH) phone.add(Candidate(entry, true))
             }
 
@@ -151,6 +155,13 @@ class SearchEngine(private val db: SearchDatabase) {
         if (phoneDigits == null) {
             addMemoryKind(sections, full, buckets, totals, Kind.CONTACT, "연락처", 4)
         }
+        // v1.2.20: 숫자만 쳤는데 그 번호가 연락처에 없으면(= 연락처 결과 0건) 입력한 번호로 바로 거는 행을 놓습니다.
+        applyPhoneFallback(
+            sections = sections,
+            full = full,
+            query = raw,
+            contactResults = contactDigitHits + (totals[Kind.CONTACT] ?: 0)
+        )
 
         val notionBucket = buckets[Kind.NOTION]
         if (notionBucket != null && notionBucket.isNotEmpty()) {
@@ -221,11 +232,14 @@ class SearchEngine(private val db: SearchDatabase) {
         val sections = ArrayList<Section>(6)
         val full = LinkedHashMap<String, List<Hit>>()
         var phoneDigits: String? = null
+        // v1.2.20: 숫자로 걸린 연락처 수(0이면 폴백 행 노출).
+        var contactResults = 0
 
         if (plan.isPhone) {
             val (hits, total) = db.searchPhone(plan.digits, PHONE_FETCH)
             if (hits.isNotEmpty()) {
                 phoneDigits = plan.digits
+                contactResults = hits.count { it.kind == Kind.CONTACT }
                 full[Kind.PHONE_SECTION] = hits
                 sections.add(Section(Kind.PHONE_SECTION, "전화·문자", hits.take(4), total))
             }
@@ -235,8 +249,15 @@ class SearchEngine(private val db: SearchDatabase) {
         addDbKind(sections, full, Kind.APP, "앱", plan.tokens, 4)
 
         if (!plan.isPhone || phoneDigits == null) {
-            addDbKind(sections, full, Kind.CONTACT, "연락처", plan.tokens, 4)
+            val (contactHits, contactTotal) = db.searchKind(Kind.CONTACT, plan.tokens, FETCH)
+            contactResults = contactTotal
+            if (contactHits.isNotEmpty()) {
+                full[Kind.CONTACT] = contactHits
+                sections.add(Section(Kind.CONTACT, "연락처", contactHits.take(4), contactTotal))
+            }
         }
+        // v1.2.20: 연락처 결과가 0건인 숫자 입력이면 입력한 번호로 바로 거는 행을 놓습니다.
+        applyPhoneFallback(sections, full, raw, contactResults)
 
         val notion = db.searchKind(Kind.NOTION, plan.tokens, FETCH)
         if (notion.first.isNotEmpty()) {
@@ -337,4 +358,26 @@ class SearchEngine(private val db: SearchDatabase) {
             else -> 2
         }
     }
+}
+
+/**
+ * v1.2.20(성국님 지시 "숫자만 입력 시 연락처 없어도 바로 자동 전화 걸기"):
+ * 숫자만 입력했는데 **연락처 결과가 0건**이면, 결과 목록의 연락처 섹션에
+ * "입력한 번호" 폴백 행([PhoneDial.fallbackHit])을 넣습니다.
+ *
+ *  - 연락처 결과가 1건이라도 있으면 아무것도 하지 않습니다(기존 결과를 가리지 않게).
+ *  - 숫자가 아닌 검색어·2자리 이하 숫자도 아무것도 하지 않습니다([PhoneDial.digitsOnly]).
+ *  - 넣었으면 그 행을 돌려줍니다(테스트용).
+ */
+internal fun applyPhoneFallback(
+    sections: MutableList<Section>,
+    full: MutableMap<String, List<Hit>>,
+    query: String,
+    contactResults: Int
+): Hit? {
+    val hit = PhoneDial.fallbackHit(query, contactResults) ?: return null
+    val hits = listOf(hit)
+    full[Kind.CONTACT] = hits
+    sections.add(Section(Kind.CONTACT, "연락처", hits, 1))
+    return hit
 }

@@ -1,6 +1,9 @@
 package com.ksk.quicksearch.ui
 
+import android.Manifest
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +57,8 @@ import com.ksk.quicksearch.core.Formatters
 import com.ksk.quicksearch.core.ImeHold
 import com.ksk.quicksearch.core.Kind
 import com.ksk.quicksearch.core.Openers
+import com.ksk.quicksearch.core.Permissions
+import com.ksk.quicksearch.core.PhoneDial
 import com.ksk.quicksearch.core.RailAnchor
 import com.ksk.quicksearch.core.Prefs
 import com.ksk.quicksearch.core.SearchButtons
@@ -125,6 +130,11 @@ import kotlin.math.roundToInt
  *    화면 아래에 미리 비워 두고, 키보드가 그 높이의 85%까지 올라와 180ms 조용해지면
  *    붙잡아 두기를 풀어 실제 키보드를 따라가게 합니다. 앱을 켜거나 다시 앞으로 나올 때(
  *    [rememberReopenCleared])는 **그 자리에서 곧바로** 다시 붙잡습니다(첫 프레임부터 최종 자리).
+ *  - v1.2.20(성국님 지시 "숫자만 입력 시 연락처 없어도 바로 자동 전화 걸기"): 검색어가 숫자로만
+ *    이루어졌는데(3자리 이상) 연락처 결과가 0건이면, 결과 목록의 연락처 섹션에 **입력한 번호**
+ *    한 줄([PhoneDial.fallbackHit] — 보조 설명 `입력한 번호로 바로 전화 걸기`)이 생깁니다.
+ *    그 줄이나 오른쪽 전화 버튼을 누르면 다이얼 화면 없이 **바로 발신**합니다 — `CALL_PHONE` 권한이
+ *    있으면 `ACTION_CALL`, 없으면 런타임 권한을 물은 뒤 허용 즉시 발신, 거부했을 때만 `ACTION_DIAL`.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -143,6 +153,38 @@ fun SearchRoute(
     val database = remember(context) { SearchDatabase.get(context) }
     val engine = remember(database) { SearchEngine(database) }
     val focusRequester = remember { FocusRequester() }
+
+    // v1.2.20(성국님 지시 "숫자만 입력 시 연락처 없어도 바로 자동 전화 걸기"):
+    //  입력한 번호 폴백 행(또는 그 전화 버튼)을 누르면 **다이얼 화면 없이 바로 발신**합니다.
+    //  - `CALL_PHONE` 권한이 있으면 곧바로 `ACTION_CALL`.
+    //  - 없으면 런타임 권한을 물어보고, **허용하는 즉시** 그 번호로 발신, 거부했을 때만 `ACTION_DIAL` 폴백.
+    //  요청 결과는 [pendingCall] 에 걸어 둔 번호로 돌아오므로, 물어보는 사이 검색어가 바뀌어도 엉뚱한 번호를
+    //  걸지 않습니다.
+    var pendingCall by remember { mutableStateOf<String?>(null) }
+    val callPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val number = pendingCall
+        pendingCall = null
+        if (number != null) {
+            when (PhoneDial.afterPermission(granted)) {
+                PhoneDial.Step.CALL -> Openers.callDirect(context, number)
+                else -> Openers.dial(context, number)
+            }
+        }
+    }
+
+    /** 입력한 번호로 바로 걸기 — 권한이 없으면 먼저 물어봅니다. */
+    fun callNumber(number: String) {
+        val granted = Permissions.has(context, Manifest.permission.CALL_PHONE)
+        when (PhoneDial.step(granted)) {
+            PhoneDial.Step.CALL -> Openers.callDirect(context, number)
+            else -> {
+                pendingCall = number
+                callPermission.launch(Manifest.permission.CALL_PHONE)
+            }
+        }
+    }
 
     // v1.2.5: 프로세스가 살아 있든(화면만 다시 열림) 아니든 항상 빈 검색창으로 시작하도록
     // rememberSaveable 대신 remember 를 씁니다(프로세스 재생성 때 이전 검색어가 되살아나지 않게).
@@ -198,6 +240,11 @@ fun SearchRoute(
     }
 
     fun openHit(hit: Hit) {
+        // v1.2.20: "입력한 번호" 폴백 행은 연락처 상세가 아니라 **바로 발신**합니다.
+        if (PhoneDial.isFallback(hit.sourceKey)) {
+            callNumber(hit.ref)
+            return
+        }
         scope.launch {
             withContext(Dispatchers.IO) { database.noteUsed(hit.kind, hit.sourceKey) }
         }
@@ -213,6 +260,11 @@ fun SearchRoute(
     }
 
     fun callHit(hit: Hit) {
+        // v1.2.20: 폴백 행의 오른쪽 전화 버튼도 같은 규칙(권한 요청 → 즉시 발신)을 탑니다.
+        if (PhoneDial.isFallback(hit.sourceKey)) {
+            callNumber(hit.ref)
+            return
+        }
         scope.launch {
             withContext(Dispatchers.IO) { database.noteUsed(hit.kind, hit.sourceKey) }
         }
@@ -737,12 +789,12 @@ internal fun ResultList(
             }
             items(items = section.hits, key = { hit -> section.kind + "-" + hit.id }) { hit ->
                 val phoneActions = canDial(hit)
-                val kakaoAction = supportsKakao(hit.kind)
+                val kakaoAction = supportsKakao(hit)
                 HitCard(
                     hit = hit,
                     onClick = { onOpen(hit) },
                     onCall = if (phoneActions) ({ onCall(hit) }) else null,
-                    onSms = if (phoneActions) ({ onSms(hit) }) else null,
+                    onSms = if (canSms(hit)) ({ onSms(hit) }) else null,
                     onKakao = if (kakaoAction) ({ onKakao(hit) }) else null
                 )
             }
@@ -809,12 +861,12 @@ private fun AllResultsSheet(
             ) {
                 items(items = hits, key = { hit -> "sheet-" + hit.id }) { hit ->
                     val phoneActions = canDial(hit)
-                    val kakaoAction = supportsKakao(hit.kind)
+                    val kakaoAction = supportsKakao(hit)
                     HitCard(
                         hit = hit,
                         onClick = { onOpen(hit) },
                         onCall = if (phoneActions) ({ onCall(hit) }) else null,
-                        onSms = if (phoneActions) ({ onSms(hit) }) else null,
+                        onSms = if (canSms(hit)) ({ onSms(hit) }) else null,
                         onKakao = if (kakaoAction) ({ onKakao(hit) }) else null
                     )
                 }
@@ -832,8 +884,13 @@ private fun supportsPhoneActions(kind: String): Boolean =
  */
 private fun canDial(hit: Hit): Boolean = supportsPhoneActions(hit.kind) && hit.ref.isNotBlank()
 
-/** 카톡 버튼은 연락처 항목에만 달립니다(통화기록·문자는 번호만 있어 친구를 특정할 수 없음). */
-private fun supportsKakao(kind: String): Boolean = kind == Kind.CONTACT
+/** 카톡 버튼은 연락처 항목에만 달립니다(통화기록·문자는 번호만 있어 친구를 특정할 수 없음).
+ *  v1.2.20: "입력한 번호" 폴백 행에는 전화 버튼만 답니다(연락처가 아니므로 카톡 대상이 없습니다). */
+private fun supportsKakao(hit: Hit): Boolean =
+    hit.kind == Kind.CONTACT && !PhoneDial.isFallback(hit.sourceKey)
+
+/** 문자 버튼도 폴백 행에는 달지 않습니다 — 성국님 지시는 "오른쪽 전화 버튼"뿐입니다. */
+private fun canSms(hit: Hit): Boolean = canDial(hit) && !PhoneDial.isFallback(hit.sourceKey)
 
 /**
  * v1.2.14: 검색창에 포커스를 요청합니다.

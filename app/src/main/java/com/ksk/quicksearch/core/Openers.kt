@@ -25,6 +25,34 @@ object Openers {
         return start(context, Intent(Intent.ACTION_DIAL, Uri.parse("tel:$cleaned")))
     }
 
+    /**
+     * v1.2.20(성국님 지시 "숫자만 입력 시 연락처 없어도 바로 자동 전화 걸기"):
+     * 다이얼 화면을 거치지 않고 **곧바로 발신**합니다(`ACTION_CALL`).
+     *
+     * `CALL_PHONE` 권한은 화면([com.ksk.quicksearch.ui.SearchScreen])이 먼저 확인해 런타임 요청을 띄우고,
+     * 허용된 뒤에 이 함수를 부릅니다. 권한이 도중에 꺼져 있어 `SecurityException` 이 나면
+     * 발신을 포기하지 않고 다이얼 화면([dial])으로 내려갑니다(성국님이 한 번 더 누르면 걸립니다).
+     */
+    fun callDirect(context: Context, number: String): Boolean {
+        val intent = PhoneDial.callIntent(number)
+        if (intent == null) {
+            toast(context, "전화번호가 없습니다")
+            return false
+        }
+        return try {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (e: SecurityException) {
+            dial(context, number)
+        } catch (e: ActivityNotFoundException) {
+            toast(context, "전화를 걸 수 있는 앱이 없습니다")
+            false
+        } catch (t: Throwable) {
+            toast(context, "전화를 걸 수 없습니다")
+            false
+        }
+    }
+
     fun sms(context: Context, number: String): Boolean {
         val cleaned = number.replace(Regex("[^0-9+]"), "")
         if (cleaned.isEmpty()) {

@@ -9,6 +9,9 @@
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.READ_SMS" />
 
+    <!-- v1.2.20: 숫자만 입력했을 때 다이얼 화면 없이 바로 발신(ACTION_CALL) -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
