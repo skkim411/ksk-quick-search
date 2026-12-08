@@ -13,10 +13,13 @@
         <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>
     </style>
 
-    <!-- One Hand Operation+ 같은 제스처 앱에서 띄우는 투명 오버레이용 테마 -->
+    <!-- One Hand Operation+ 같은 제스처 앱에서 띄우는 투명 오버레이용 테마
+         v1.2.14: windowBackground 를 투명에서 배경색(#121212)으로 고정했습니다.
+         투명이면 액티비티 창이 뜨는 순간(첫 Compose 프레임 전) 이전 화면이 그대로 비쳤다가
+         어두운 화면으로 바뀌며 **번쩍**였습니다. -->
     <style name="Theme.KskSearch.Overlay" parent="Theme.KskSearch">
         <item name="android:windowIsTranslucent">true</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowBackground">@color/bg</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowAnimationStyle">@style/Animation.KskSearch.Overlay</item>
     </style>

@@ -33,7 +33,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -54,7 +56,6 @@ import com.ksk.quicksearch.core.SearchableAppScanner
 import com.ksk.quicksearch.data.Hit
 import com.ksk.quicksearch.data.HitSort
 import com.ksk.quicksearch.data.SearchDatabase
-import com.ksk.quicksearch.index.AppIndexer
 import com.ksk.quicksearch.search.SearchEngine
 import com.ksk.quicksearch.search.SearchOutcome
 import com.ksk.quicksearch.sync.SyncEngine
@@ -98,6 +99,13 @@ import kotlinx.coroutines.withContext
  *    검색창 위까지 매 프레임 밀려 올라오며 깜빡이던 것을 없앴습니다. 마지막으로 확인한 키보드 높이를
  *    기억해 두고([Prefs.imeBottomPx] · [ImeHold]), 다 올라오기 전까지 그 높이만큼 아래를 미리 비워
  *    **첫 프레임부터 최종 자리**에 그립니다. 아이콘 크기·간격([RailFit])도 같은 고정 높이로 계산합니다.
+ *  - v1.2.14(성국님 "그리고 아직도 깜빡임이 고쳐지지 않았어"): 고정을 푸는 조건과 범위를 고쳤습니다.
+ *    ① 키보드가 **기억한 높이의 85% 이상**에 닿고 값이 조용해진 뒤에만 고정을 풉니다(180ms 만에
+ *      중간 높이에서 풀려 아이콘 줄이 떨어졌다가 튀던 문제).
+ *    ② 아래 비워 둘 여백을 **검색창까지 포함한 Column 전체**에 넣어, 키보드가 오르는 동안 화면의
+ *      어떤 요소도 1px 움직이지 않습니다.
+ *    ③ 첫 프레임 160ms 지연을 없애자마자 포커스·키보드를 요청합니다.
+ *    ④ 여울·솔이 버튼은 피클 앱 아이콘 대신 **앱에 내장한 캐릭터 아이콘**([SearchButtons.builtInIcon])을 씁니다.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -130,6 +138,10 @@ fun SearchRoute(
     // v1.2.13: 이 값을 아래 비우기 블록보다 **위에서** 선언해, 복귀 첫 프레임에 함께 내립니다.
     var imeReachedTarget by remember { mutableStateOf(false) }
 
+    // v1.2.14: 이번에 열린 뒤 키보드가 **한 번이라도 올라온 것을 봤는지**. 사용자가 키보드를 먼저 내리면
+    //  (다 올라오기 전에) 그때는 바로 고정을 풀어, 화면이 비어 있는 위쪽에 남아 있지 않게 합니다.
+    var sawIme by remember { mutableStateOf(false) }
+
     // v1.2.12: 앱으로 다시 들어온 프레임에 **그리기 전에** 검색어·결과를 비웁니다.
     //  (LaunchedEffect 는 첫 프레임 뒤에 돌아 이전 화면이 잠깐 보였습니다.)
     if (rememberReopenCleared(clearTick)) {
@@ -142,6 +154,7 @@ fun SearchRoute(
         //  holdPadPx = 0 → 아이콘 줄을 화면 맨 아래에 그렸다가, 효과가 돈 다음 프레임에 키보드 높이만큼
         //  위로 점프했습니다(그 점프가 깜빡임). 이제 **그리기 전에** 함께 내려 첫 프레임부터 제자리입니다.
         imeReachedTarget = false
+        sawIme = false
     }
 
     // v1.2.11: 켤 때 키보드가 올라오는 동안 아이콘 줄이 민려 올라오며 깜박이지 않도록, 마지막으로 확인한
@@ -157,19 +170,9 @@ fun SearchRoute(
     // 키보드가 오르기 전까지 더 비워 둘 아래 여백 — 오르는 만큼 줄어서 아이콘 줄이 그 자리에 멈춥니다.
     val holdPadPx = ImeHold.holdPadPx(currentExtraImePx, cachedExtraImePx, imeReachedTarget)
 
-    // v1.2.10: 여울·솔이는 피클 앱 **원본 아이콘**을 색만 바꿔 그립니다. 아이콘을 가져올 패키지는
-    //  여울 버튼이 여는 앱과 같은 패키지이고, 설치 앱 조회가 무거우므로 배경에서 한 번만 찾습니다.
-    //  피클 앱이 없는 환경(단위 테스트·미설치)에서는 null 로 남아 `ㅍ`·`ㄹ` 캐릭터로 그려집니다.
-    //  v1.2.10: 앱을 켜자마자(QuickSearchApp) 찾아 둔 값을 그대로 쓰고, 아직 찾는 중이면
-    //  [pickleKnown] = false 로 두어 그동안 `ㅍ`·`ㄹ` 잔상 대신 빈 자리만 그립니다.
-    var picklePackage by remember { mutableStateOf(AppIndexer.cachedPickleIconPackage()) }
-    var pickleKnown by remember { mutableStateOf(AppIndexer.isPickleIconPackageKnown()) }
-    LaunchedEffect(Unit) {
-        if (!pickleKnown) {
-            picklePackage = withContext(Dispatchers.IO) { AppIndexer.pickleIconPackage(context) }
-            pickleKnown = true
-        }
-    }
+    // v1.2.14: 여울·솔이는 노션 `📥 Raw > 11` 의 캐릭터 아이콘을 **앱에 내장**해 그립니다.
+    //  설치된 피클 앱 아이콘을 PackageManager 로 읽어 색만 입히던 v1.2.9~v1.2.13 과 달리,
+    //  설치 여부·스쿼클 마스크와 무관하게 첫 프레임부터 늘 같은 그림입니다(기다릴 필요도 없음).
 
     // v1.2.1: 설정에서 켜 둔 검색 버튼만 그립니다. 설정 화면에서 돌아오면 다시 읽습니다.
     // v1.2.10: 앱 시작 때 미리 읽어 둔 설정([Prefs.cached])이 있으면 **첫 프레임부터** 그 값으로 그리고,
@@ -230,9 +233,10 @@ fun SearchRoute(
         refreshIndexInfo()
     }
 
+    // v1.2.14: 첫 프레임 지연(160ms)을 없앴습니다. 화면이 이미 그려진 뒤 160ms 동안 포커스가 없어
+    //  키보드가 늦게 올라왔고, 그 사이 화면이 자리를 잡지 못했습니다. 이제 구성 직후 바로 요청합니다.
     LaunchedEffect(Unit) {
-        delay(160)
-        focusRequester.requestFocus()
+        requestSearchFocus(focusRequester)
         onShowKeyboard()
     }
 
@@ -246,31 +250,47 @@ fun SearchRoute(
         if (clearTick == 0) return@LaunchedEffect
         // v1.2.11: 다시 앞으로 나올 때도 키보드가 올라오는 동안 아이콘 줄을 최종 자리에 고정합니다.
         // v1.2.13: 고정 해제(imeReachedTarget = false)는 위 비우기 블록에서 **첫 프레임 전에** 이미 했습니다.
-        delay(40)
-        focusRequester.requestFocus()
+        // v1.2.14: 40ms 기다리지 않고 바로 포커스·키보드를 요청합니다(고정 덕분에 움직이지 않습니다).
+        requestSearchFocus(focusRequester)
         onShowKeyboard()
     }
 
-    // v1.2.11: 키보드가 다 올라와 값이 더 이상 커지지 않으면(이 시간 동안 그대로면) 고정을 풀어,
-    //  키보드를 내릴 때는 아이콘 줄이 검색창과 함께 내려오게 합니다. 그때 실제 높이가 기억한 값과
-    //  다르면 새로 저장해, 다음에 켤 때도 첫 프레임부터 그 자리에 그립니다.
+    // v1.2.11: 키보드가 다 올라온 값이 더 이상 커지지 않으면 고정을 풀어, 키보드를 내릴 때는 아이콘 줄이
+    //  검색창과 함께 내려오게 합니다. 그때 실제 높이가 기억한 값과 다르면 새로 저장합니다.
+    // v1.2.14: **다 올라왔을 때만** 풉니다. v1.2.13까지는 currentExtraImePx > 0 이면 180ms 뒤 무조건
+    //  풀어, 키보드가 중간 높이에서 180ms 만 머물러도 아이콘 줄이 맨 아래로 떨어졌다가 다시 튀어 올랐습니다.
     LaunchedEffect(currentExtraImePx, imeReachedTarget) {
         if (imeReachedTarget) return@LaunchedEffect
-        if (currentExtraImePx > 0) {
-            delay(IME_SETTLE_MS)
-            if (!imeReachedTarget) {
-                imeReachedTarget = true
-                if (ImeHold.shouldRemember(currentExtraImePx, cachedExtraImePx)) {
-                    Prefs.saveImeBottomPx(context, currentExtraImePx)
-                }
-                cachedExtraImePx = currentExtraImePx
-            }
-        } else {
-            // 키보드가 끝내 안 올라오는 환경(하드웨어 키보드 등)에서는 비워 둔 자리를 풀어,
-            //  아이콘 줄이 검색창 바로 위로 내려오게 합니다.
-            delay(IME_NO_KEYBOARD_MS)
-            if (!imeReachedTarget) imeReachedTarget = true
+        if (currentExtraImePx <= 0) {
+            // 키보드가 내려간 상태. 이번에 한 번 올라온 걸 봤다면(사용자가 내린 것) 바로 풉니다.
+            if (sawIme) imeReachedTarget = true
+            return@LaunchedEffect
         }
+        sawIme = true
+        delay(IME_SETTLE_MS)
+        if (imeReachedTarget) return@LaunchedEffect
+        // 기억한 높이에 거의 닿지 않았으면 아직 오르는 중 — 붙잡아 둡니다(떨어졌다 튀는 깜빡임 방지).
+        if (!ImeHold.isReachedTarget(currentExtraImePx, cachedExtraImePx)) return@LaunchedEffect
+        imeReachedTarget = true
+        if (ImeHold.shouldRemember(currentExtraImePx, cachedExtraImePx)) {
+            Prefs.saveImeBottomPx(context, currentExtraImePx)
+        }
+        cachedExtraImePx = currentExtraImePx
+    }
+
+    // v1.2.14: 그래도 영원히 붙잡지 않도록, 화면이 (다시) 열린 뒤 [IME_HOLD_TIMEOUT_MS] 가 지나면
+    //  지금 높이 그대로 풉니다. 기억한 키보드 높이가 실제와 크게 다른 기기, 하드웨어 키보드,
+    //  "키보드가 끝내 안 올라오는" 환경(예전 IME_NO_KEYBOARD_MS 갈래)까지 이 한 가지로 덮습니다.
+    val latestImePx by rememberUpdatedState(currentExtraImePx)
+    LaunchedEffect(clearTick) {
+        if (imeReachedTarget) return@LaunchedEffect
+        delay(IME_HOLD_TIMEOUT_MS)
+        if (imeReachedTarget) return@LaunchedEffect
+        imeReachedTarget = true
+        if (ImeHold.shouldRemember(latestImePx, cachedExtraImePx)) {
+            Prefs.saveImeBottomPx(context, latestImePx)
+        }
+        cachedExtraImePx = latestImePx
     }
 
     // v1.2.5: 이미 떠 있는 상태에서 딥링크·검색 인텐트로 검색어가 들어오면 그 검색어로 시작합니다.
@@ -312,7 +332,7 @@ fun SearchRoute(
     //  설정을 아직 읽지 못했으면(null) 레일을 그리지 않습니다 — 기본값 레일이 잠깐 보였다가 실제
     //  설정으로 다시 그려지면 버튼 수·순서·크기가 바뀌어 아이콘이 깜빡이기 때문입니다.
     val railSpecs = settings?.let { loaded ->
-        buildRailSpecs(context, loaded, query, picklePackage, pickleKnown)
+        buildRailSpecs(context, loaded, query)
     } ?: emptyList()
 
     SearchScaffold(
@@ -460,17 +480,20 @@ internal class SearchButtonSpec(
     val color: Color,
     val iconRes: Int? = null,
     val letter: String? = null,
-    /** v1.2.8: 여울 `ㅍ` · 솔이 `ㄹ` 처럼 자음 캐릭터로 그리는 글자. */
+    /** v1.2.8: 여울 `ㅍ` · 솔이 `ㄹ` 처럼 자음 캐릭터로 그리는 글자. (v1.2.14부터 실제 레일에서는 쓰지 않고,
+     *  [RailButton] 의 캐릭터 그리기를 확인하는 테스트에서만 씁니다.) */
     val character: String? = null,
     /** v1.2.8: 버튼 안쪽에 쓸 실제 앱 아이콘의 패키지 후보(앞에서부터 시도). */
     val appPackages: List<String> = emptyList(),
-    /** v1.2.9: 아이콘에 색만 입힐 때 쓸 색(여울 연분홍 · 솔이 하늘색). null이면 원본 색 그대로. */
+    /** v1.2.9: 아이콘에 색만 입힐 때 쓸 색. null이면 원본 색 그대로.
+     *  (v1.2.14부터 여울·솔이는 색을 입히지 않고 내장 아이콘을 그대로 그립니다.) */
     val appIconTint: Color? = null,
     /** v1.2.10: [iconRes] 벡터에 입힐 색. 기본은 버튼 색([color])이고 `Color.Unspecified` 면 벡터 색 그대로 그립니다. */
     val iconTint: Color = color,
-    /** v1.2.10: 외곽선 없이 아이콘을 버튼 원형 가득 채웁니다(대한민국 정부 상징처럼 그 자체가 원형인 아이콘). */
+    /** v1.2.10: 외곽선 없이 아이콘을 버튼 원형 가득 채웁니다(대한민국 정부 상징·여울·솔이 아이콘처럼
+     *  그 자체가 원형인 그림). */
     val fullBleed: Boolean = false,
-    /** v1.2.10: 아이콘 패키지를 아직 찾는 중인가(여울·솔이). true 인 동안에는 글자 대신 빈 자리만 그립니다. */
+    /** v1.2.10: 앱 아이콘을 아직 읽는 중인가. true 인 동안에는 글자 대신 빈 자리만 그립니다. */
     val iconPending: Boolean = false,
     /** v1.2.4: 버튼 대신 빈 공간을 그리는 자리. */
     val spacer: Boolean = false,
@@ -481,25 +504,34 @@ internal class SearchButtonSpec(
 private const val RAIL_BOTTOM_PAD_DP = 8
 
 /**
- * v1.2.11: 키보드 높이가 이 시간(ms) 동안 그대로면 **다 올라온 것**으로 보고 고정을 풉니다.
- * 키보드는 보통 150~250ms 에 걸쳐 올라오며 그동안 값이 매 프레임 바뀌므로, 조용해진 뒤에 풀립니다.
+ * v1.2.14: 키보드 높이가 이 시간(ms) 동안 그대로여도, **기억한 높이의 85%** 에 닿지 않았으면 고정을 풀지 않습니다.
+ * 키보드는 보통 150~250ms 에 걸쳐 올라오며 그동안 값이 매 프레임 바뀌므로, 조용해진 뒤에 판단합니다.
  */
 private const val IME_SETTLE_MS = 180L
 
-/** v1.2.11: 키보드가 아예 올라오지 않는 환경에서 비워 둔 아래 자리를 풀 때까지의 시간(ms). */
-private const val IME_NO_KEYBOARD_MS = 900L
+/**
+ * v1.2.14: 화면이 (다시) 열린 뒤 이 시간(ms)이 지나면 지금 높이 그대로 고정을 풉니다.
+ * 키보드가 아예 안 올라오는 환경(하드웨어 키보드), 기억한 높이와 실제가 크게 다른 기기까지 덮는 안전장치입니다.
+ * (v1.2.13까지 쓰던 IME_NO_KEYBOARD_MS = 900ms 를 이 하나로 합쳤습니다.)
+ */
+private const val IME_HOLD_TIMEOUT_MS = 1200L
 
 /**
  * v1.2.11: 검색 화면의 세로 배치 — 위쪽 결과 영역(아이콘 줄 포함) + 상태줄 + 맨 아래 검색창.
  *
  * [imeExtraPx] 는 **시스템 바 위로 더 올라온 키보드 높이(px)** 로, 화면 아래를 그만큼 비워 검색창을
  * 키보드 바로 위에 붙입니다(v1.2.10까지의 `WindowInsets.systemBars ∪ ime` 와 같은 결과).
- * [holdPadPx] 는 키보드가 다 올라오기 전에 아이콘 줄을 **최종 자리에 미리 고정**하려고 아래에 더 비워 두는
- * 여백입니다. 키보드가 오르는 만큼 이 여백이 줄어들어 둘의 합(=아이콘 줄이 앉는 자리)이 일정합니다.
+ * [holdPadPx] 는 키보드가 다 올라오기 전에 **화면 전체를 최종 자리에 미리 고정**하려고 아래에 더 비워
+ * 두는 여백입니다. 키보드가 오르는 만큼 이 여백이 줄어들어 둘의 합(=화면 아래 기준선)이 일정합니다.
  *
- * 두 값을 인자로 받는 이유: 테스트에서 첫 프레임(`imeExtraPx = 0` · `holdPadPx = 기억값`)과
- * 다 올라온 프레임(`imeExtraPx = 기억값` · `holdPadPx = 0`)을 그대로 넣어, 아이콘 줄의 자리·크기가
- * **1px도 달라지지 않는지** 실제로 그려서 확인하기 위해서입니다.
+ * v1.2.14(성국님 "아직도 깜빡임이 고쳐지지 않았어"): 이 합을 **Column 전체의 아래 패딩**으로 줍니다.
+ * v1.2.13까지는 ime 패딩은 Column 전체에, holdPad 는 결과 상자에만 넣어, 검색창이 키보드를 따라
+ * 아래에서 위로 기어 올라왔습니다(화면 하단이 흔들려 보임). 이제 첫 프레임부터 끝까지
+ * **검색창·상태줄·아이콘 줄 어느 것도 1px 움직이지 않습니다.**
+ *
+ * 두 값을 인자로 받는 이유: 테스트에서 첫 프레임(`imeExtraPx = 0` · `holdPadPx = 기억값`),
+ * 중간 프레임, 다 올라온 프레임(`imeExtraPx = 기억값` · `holdPadPx = 0`)을 그대로 넣어,
+ * **아이콘 줄과 검색창의 자리가 1px도 달라지지 않는지** 실제로 그려서 확인하기 위해서입니다.
  */
 @Composable
 internal fun SearchScaffold(
@@ -512,22 +544,23 @@ internal fun SearchScaffold(
     searchRow: @Composable () -> Unit
 ) {
     val density = LocalDensity.current
+    // v1.2.14: 지금 키보드 + 더 비워 둘 여백 = 고정값(기억한 키보드 높이). 이 합을 Column 전체 아래
+    //  패딩으로 주면 검색창까지 함께 제자리에 있습니다.
+    val bottomPadPx = imeExtraPx + holdPadPx
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(BgColor)
             .windowInsetsPadding(WindowInsets.systemBars)
-            .padding(bottom = with(density) { imeExtraPx.toDp() })
+            .padding(bottom = with(density) { bottomPadPx.toDp() })
     ) {
         // v1.2.8: 결과 목록과 세로 버튼 줄이 함께 쓰는 영역의 높이를 실제로 재서(BoxWithConstraints),
         // 그 안에 버튼 N개가 모두 들어가도록 크기를 정합니다.
-        // v1.2.11: 키보드가 오르는 동안에는 [holdPadPx] 만큼 아래를 미리 비워, 이 상자의 높이(=RailFit 이
-        //  쓰는 자리)가 첫 프레임부터 끝까지 똑같습니다. 그래서 아이콘 줄의 자리도 크기도 변하지 않습니다.
+        // v1.2.11: 키보드가 오르는 동안에도 이 상자의 높이가 똑같도록 아래 여백을 전체 패딩에서 미리 뺐습니다.
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(bottom = with(density) { holdPadPx.toDp() })
         ) {
             // 줄 아래에 두는 여백(8dp)을 빼고 남은 높이가 버튼에 쓸 수 있는 자리입니다.
             val railFit = if (railSpecs.isEmpty()) {
@@ -711,6 +744,20 @@ private fun canDial(hit: Hit): Boolean = supportsPhoneActions(hit.kind) && hit.r
 private fun supportsKakao(kind: String): Boolean = kind == Kind.CONTACT
 
 /**
+ * v1.2.14: 검색창에 포커스를 요청합니다.
+ *
+ * v1.2.13까지는 `delay(160)` 뒤에 요청해, 화면이 이미 그려진 뒤에도 키보드가 늦게 올라왔습니다.
+ * 바로 요청하면 첫 구성에서 아직 노드가 붙기 전이라 예외(FocusRequester is not initialized)가 날 수
+ * 있으므로, 그때는 **다음 프레임에 한 번 더** 시도하고 그래도 안 되면 조용히 넘깁니다(키보드만 늦게 뜸).
+ * 이 함수는 `LaunchedEffect` 안에서만 호출합니다.
+ */
+internal suspend fun requestSearchFocus(requester: FocusRequester) {
+    if (runCatching { requester.requestFocus() }.isSuccess) return
+    withFrameNanos { }
+    runCatching { requester.requestFocus() }
+}
+
+/**
  * v1.2.12: 앱이 다시 앞으로 나올 때([clearTick] 이 커질 때) **이번 컴포지션에서 곧바로** 알려 줍니다.
  *
  * 성국님 지적: "열 때 마다 검색창 초기화해서 그런지 깜빡임이 있는데 이것은 해결할 수 없을까?"
@@ -737,14 +784,13 @@ internal fun rememberReopenCleared(clearTick: Int): Boolean {
  *
  *  - 설정에서 켠 고정 버튼([SearchButtons.active])에 감지된 앱 버튼을 붙이고, 저장한 순서를 입힙니다.
  *  - 국가법령정보는 설치 앱 아이콘을 쓰지 않고 [R.drawable.ic_gov_kr] 태극 상징을 그립니다(v1.2.10).
- *  - 여울·솔이는 피클 앱 원본 아이콘에 색만 입혀 그리고, 미설치·미확인일 때는 `ㅍ`·`ㄹ`(확인 중이면 빈 자리)입니다.
+ *  - 여울·솔이는 v1.2.14부터 **앱에 내장한 캐릭터 아이콘**([SearchButtons.builtInIcon])을 씁니다.
+ *    폰의 피클 앱을 읽지 않으므로 설치 여부·스쿼클 마스크·색 변환과 무관하게 첫 프레임부터 같은 그림입니다.
  */
 internal fun buildRailSpecs(
     context: Context,
     settings: AppSettings,
-    query: String,
-    picklePackage: String?,
-    pickleKnown: Boolean
+    query: String
 ): List<SearchButtonSpec> {
     val fixed = SearchButtons.active(
         google = settings.googleBarEnabled,
@@ -791,21 +837,20 @@ internal fun buildRailSpecs(
                 iconTint = Color.Unspecified,
                 fullBleed = true
             ) { Openers.lawGoKr(context, query) }
-            // v1.2.8: 여울은 `ㅍ` 연분홍, 솔이는 `ㄹ` 하늘색 — 지정된 캐릭터로 그립니다.
-            // v1.2.9: 피클 앱 원본 아이콘을 불러와 색만 입혀 그리고, 미설치일 때만 `ㅍ`·`ㄹ` 로 돌아갑니다.
+            // v1.2.14: 여울·솔이는 노션 `📥 Raw > 11` 의 캐릭터 아이콘을 앱에 내장해 그대로 그립니다.
+            //  (v1.2.9~v1.2.13: 피클 앱 원본 아이콘을 읽어 연분홍·하늘색만 입혔고, 미설치면 `ㅍ`·`ㄹ`)
+            //  원 밖 배경만 투명하게 다듬은 원형 PNG 라, 색을 입히지 않고(Color.Unspecified) 가득 그립니다.
             SearchButtons.PICKLE -> SearchButtonSpec(
                 id, "여울(Pickle) 열기", YeoulPink,
-                character = "ㅍ",
-                appPackages = listOfNotNull(picklePackage),
-                appIconTint = YeoulPink,
-                iconPending = !pickleKnown
+                SearchButtons.builtInIcon(id),
+                iconTint = Color.Unspecified,
+                fullBleed = true
             ) { Openers.yeoul(context, query) }
             SearchButtons.SECURE_FOLDER -> SearchButtonSpec(
                 id, "솔이(보안폴더) 열기", SoliSky,
-                character = "ㄹ",
-                appPackages = listOfNotNull(picklePackage),
-                appIconTint = SoliSky,
-                iconPending = !pickleKnown
+                SearchButtons.builtInIcon(id),
+                iconTint = Color.Unspecified,
+                fullBleed = true
             ) { Openers.soli(context, query) }
             else -> {
                 val packageName = SearchButtons.packageOf(id) ?: return@mapNotNull null

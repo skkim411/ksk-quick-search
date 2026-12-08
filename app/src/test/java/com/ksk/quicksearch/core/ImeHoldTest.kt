@@ -94,6 +94,40 @@ class ImeHoldTest {
         assertFalse("키보드가 없을 때는 저장하지 않습니다", ImeHold.shouldRemember(0, cached))
     }
 
+    // ── v1.2.14: 키보드가 **다 올라왔을 때만** 고정을 푼다 ─────────────────────────
+    //  v1.2.13까지는 `현재 높이 > 0` 이면 180ms 뒤 무조건 풀어, 키보드가 중간 높이에서 180ms 만
+    //  머물러도 아이콘 줄이 맨 아래로 떨어졌다가 다시 튀어 올랐습니다(성국님 "아직도 깜빡임이
+    //  고쳐지지 않았어"). 이제는 기억한 높이의 85% 에 닿아야 풉니다.
+
+    @Test
+    fun `기억한 높이의 85퍼센트에 닿아야 다 올라온 것으로 본다`() {
+        assertFalse("중간 높이(400px)에서 풀면 아이콘 줄이 떨어졌다 튑니다", ImeHold.isReachedTarget(400, cached))
+        assertFalse("84% 로는 부족합니다", ImeHold.isReachedTarget((cached * 0.84f).toInt(), cached))
+        assertTrue("85% 에 닿으면 풀어도 됩니다", ImeHold.isReachedTarget((cached * 0.85f).toInt(), cached))
+        assertTrue("기억한 높이와 같으면 당연히 다 올라왔습니다", ImeHold.isReachedTarget(cached, cached))
+        assertTrue("기억보다 크면 지나쳤습니다", ImeHold.isReachedTarget(cached + 120, cached))
+    }
+
+    @Test
+    fun `기억한 높이가 없으면 비교할 기준이 없어 바로 푼다`() {
+        assertTrue(ImeHold.isReachedTarget(120, ImeHold.UNKNOWN_PX))
+        assertTrue(ImeHold.isReachedTarget(0, ImeHold.UNKNOWN_PX))
+    }
+
+    @Test
+    fun `85퍼센트에 닿기 전까지는 비워 둔 여백이 계속 줄어 자리가 같다`() {
+        // 고정을 푸는 순간까지 아이콘 줄이 앉는 자리(현재 높이 + 여백)는 늘 기억한 높이입니다.
+        val frames = listOf(0, 60, 300, 450, (cached * 0.84f).toInt())
+        for (current in frames) {
+            assertFalse("current=$current 에서 사라지면 떨어집니다", ImeHold.isReachedTarget(current, cached))
+            assertEquals(
+                "current=$current 에서 아이콘 줄이 앉는 자리가 달라졌습니다",
+                cached,
+                current + ImeHold.holdPadPx(current, cached, reachedTarget = false)
+            )
+        }
+    }
+
     @Test
     fun `확인한 키보드 높이를 저장해 두었다가 다음에 그대로 쓴다`() {
         Prefs.forgetImeBottomPx()

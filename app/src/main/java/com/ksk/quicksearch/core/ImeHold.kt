@@ -28,6 +28,30 @@ object ImeHold {
     const val UNKNOWN_PX = 0
 
     /**
+     * v1.2.14: 키보드가 **다 올라왔다**고 볼 비율. 기억한 높이의 85% 이상에 닿아야 고정을 풉니다.
+     *
+     * 10~15%의 여유를 두는 이유: 삼성 키보드처럼 기기·설정에 따라 마지막 몇 px 이 다르게
+     * 보고되는 경우가 있어, 100%를 요구하면 영원히 고정이 안 풀립니다.
+     */
+    const val REACH_RATIO = 0.85f
+
+    /**
+     * v1.2.14: 키보드가 **다 올라왔는가**(고정을 풀어도 되는가).
+     *
+     * v1.2.13까지는 `현재 높이 > 0` 이면 180ms 뒤 무조건 고정을 풀었습니다. 그래서 키보드가
+     * 중간 높이(예: 400px/900px)에서 180ms 만 머물러도 아이콘 줄이 제자리를 잃고 맨 아래로
+     * 떨어졌다가 다시 튀어 올랐습니다(성국님 "아직도 깜빡임이 고쳐지지 않았어").
+     * 이제는 기억한 높이에 거의 닿았을 때만 풉니다.
+     *
+     * 기억한 높이가 없으면([UNKNOWN_PX]) 비교할 기준이 없으므로 예전처럼 바로 풉니다.
+     */
+    fun isReachedTarget(currentExtraImePx: Int, cachedExtraImePx: Int): Boolean {
+        if (cachedExtraImePx <= 0) return true
+        val target = (cachedExtraImePx * REACH_RATIO).toInt()
+        return currentExtraImePx >= target
+    }
+
+    /**
      * 시스템 바(내비게이션 바) 위로 **더 올라온** 순수 키보드 높이(px).
      *
      * `WindowInsets.ime` 의 아래값에는 내비게이션 바 높이가 함께 들어 있어, 시스템 바 아래값을 빼야
@@ -37,7 +61,11 @@ object ImeHold {
         (imeBottomPx - systemBarsBottomPx).coerceAtLeast(0)
 
     /**
-     * 아이콘 줄이 붙는 **아래 기준 높이**(px).
+     * v1.2.14: 이 계산은 아이콘 줄뿐 아니라 **검색창까지 포함한 화면 전체**에 그대로 씁니다
+ * (`imeExtraPx + holdPadPx` = [fixedExtraPx]). 그래서 키보드가 오르는 동안 화면의 어떤 요소도
+ * 움직이지 않습니다.
+ *
+ * 아이콘 줄이 붙는 **아래 기준 높이**(px).
      * 아직 키보드가 다 올라오지 않았으면([reachedTarget] = false) 지금 높이와 기억한 높이 중 큰 값,
      * 다 올라온 뒤에는 지금 높이를 그대로 따릅니다(키보드를 내리면 함께 내려옴).
      */

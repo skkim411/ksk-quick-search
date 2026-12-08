@@ -197,10 +197,13 @@ class RailScreenshotTest {
             .forEach { AppIconStore.putMissing(it) }
         val specs = buildRailSpecs(
             context = composeRule.activity,
-            settings = com.ksk.quicksearch.core.AppSettings(),
-            query = "",
-            picklePackage = null,
-            pickleKnown = true
+            // v1.2.14: 여울·솔이는 흰 원형 아바타 아이콘을 쓰므로, 이 테스트(정부 상징에 흰 바탕이 없는지)는
+            //  그 두 버튼을 끈 레일로 확인합니다. 아이콘 렌더는 PickleAvatarIconTest 가 따로 봅니다.
+            settings = com.ksk.quicksearch.core.AppSettings(
+                pickleBarEnabled = false,
+                secureFolderBarEnabled = false
+            ),
+            query = ""
         )
         val fit = RailFit.fit(count = specs.size, maxHeightDp = 360f)
         composeRule.setContent {

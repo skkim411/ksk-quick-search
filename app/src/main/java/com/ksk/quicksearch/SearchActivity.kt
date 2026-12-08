@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import com.ksk.quicksearch.core.Prefs
 import com.ksk.quicksearch.ui.SearchRoute
 import com.ksk.quicksearch.ui.theme.KskTheme
 
@@ -57,6 +58,14 @@ class SearchActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
         initialQuery.value = intent?.getStringExtra(EXTRA_QUERY).orEmpty()
+
+        // v1.2.14(성국님 "아직도 깜빡임이 고쳐지지 않았어"): 화면을 그리기 **전에** 첫 프레임이 쓸 값을
+        //  동기로 읽어 둡니다. 이게 없으면 콜드 스타트 첫 프레임들에서 버튼 줄이 비었다가 나타나고,
+        //  키보드 높이를 모른 채 그려 아이콘 줄이 아래에서 위로 올라왔습니다.
+        //  - 기억해 둔 키보드 높이(SharedPreferences · 즉시)
+        //  - 설정(DataStore · 최대 400ms까지만 기다림. 넘으면 예전처럼 백그라운드 읽기로 넘어감)
+        Prefs.primeImeBottomPx(this)
+        Prefs.primeSettingsBlocking(this)
 
         setContent {
             KskTheme {

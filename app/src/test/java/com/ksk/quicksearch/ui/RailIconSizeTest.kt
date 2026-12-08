@@ -219,6 +219,16 @@ class RailIconSizeTest {
         return false
     }
 
+    /** 그림 전체(어느 높이든)에서 지정 색 계열 픽셀이 있는지. */
+    private fun anyNear(bitmap: Bitmap, rgb: Int, tolerance: Int): Boolean {
+        for (y in 0 until bitmap.height) {
+            for (x in 0 until bitmap.width) {
+                if (near(bitmap.getPixel(x, y), rgb, tolerance)) return true
+            }
+        }
+        return false
+    }
+
     /** 파랑·빨강(크롬 심볼) 픽셀의 경계 — 흰 배경을 뺀 실제 심볼 크기. */
     private fun coloredBox(bitmap: Bitmap, band: Int = 0): IntArray {
         val top = if (band < 0) 0 else band * bandDp * pxPerDp.toInt()
@@ -345,9 +355,11 @@ class RailIconSizeTest {
      * 성국님께 보여 드리는 최종 확인용 그림 — 실제 기본 레일(구글·지도·증권·쇼핑·법령·여울·솔이·유튜브)을
      * 36dp 로 그립니다. 설치 앱 자리에는 AdaptiveIcon 처럼 흰 여백이 있는 가짜 아이콘을 넣어,
      * v1.2.12 규칙(여백 제거 · 최대 크기)이 적용된 결과를 그대로 보여 줍니다.
+     * v1.2.14: 여울·솔이는 **앱에 내장한 캐릭터 아이콘**([R.drawable.ic_pickle_yeoul] · [R.drawable.ic_pickle_sol])을
+     * 그대로 그린 결과를 남깁니다(`build/test-artifacts/allinone-v1214-rail.png`).
      */
     @Test
-    fun `v1212 기본 레일 전체를 그려 남긴다`() {
+    fun `v1214 기본 레일 전체를 그려 남긴다`() {
         AppIconStore.put("com.android.chrome", AppIconStore.prepare(fakeChrome()))
         AppIconStore.put("com.nhn.android.nmap", AppIconStore.prepare(fakeNaverMap()))
         AppIconStore.put("com.google.android.youtube", AppIconStore.prepare(fakeYouTube()))
@@ -360,8 +372,8 @@ class RailIconSizeTest {
             SearchButtonSpec("stock", "네이버 증권 검색", NaverGreen, R.drawable.ic_naver_stock, appPackages = listOf("com.nhn.android.stock")),
             SearchButtonSpec("shop", "네이버 쇼핑 검색", NaverGreen, R.drawable.ic_naver_shop, appPackages = listOf("com.nhn.android.shopping")),
             SearchButtonSpec("law_go_kr", "국가법령정보 검색", LawIndigo, R.drawable.ic_gov_kr, iconTint = Color.Unspecified, fullBleed = true),
-            SearchButtonSpec("pickle", "여울(Pickle) 열기", YeoulPink, character = "ㅍ"),
-            SearchButtonSpec("securefolder", "솔이(보안폴더) 열기", SoliSky, character = "ㄹ"),
+            SearchButtonSpec("pickle", "여울(Pickle) 열기", YeoulPink, R.drawable.ic_pickle_yeoul, iconTint = Color.Unspecified, fullBleed = true),
+            SearchButtonSpec("securefolder", "솔이(보안폴더) 열기", SoliSky, R.drawable.ic_pickle_sol, iconTint = Color.Unspecified, fullBleed = true),
             SearchButtonSpec("app:youtube", "유튜브 검색", Color(0xFFFF0000), R.drawable.ic_youtube, letter = "유", appPackages = listOf("com.google.android.youtube"))
         )
         val fit = RailFit.fit(count = specs.size, maxHeightDp = 420f)
@@ -376,7 +388,7 @@ class RailIconSizeTest {
         }
         composeRule.waitForIdle()
         repeat(3) { composeRule.waitForIdle() }
-        val full = captureFull("v1212_rail_installed")
+        val full = captureFull("v1214_rail_installed")
         // 왼쪽 위 140dp × 440dp 영역 안에서, 버튼 줄 주변만 여유를 두고 잘라 확인용 그림으로 남깁니다.
         val areaWidth = minOf(full.width, 140 * pxPerDp.toInt())
         val areaHeight = minOf(full.height, 440 * pxPerDp.toInt())
@@ -389,9 +401,14 @@ class RailIconSizeTest {
         val right = (box[2] + pad).coerceAtMost(area.width - 1)
         val bottom = (box[3] + pad).coerceAtMost(area.height - 1)
         val crop = Bitmap.createBitmap(area, left, top, right - left + 1, bottom - top + 1)
-        val out = File("build/test-artifacts/allinone-v1212-rail.png")
+        val out = File("build/test-artifacts/allinone-v1214-rail.png")
         FileOutputStream(out).use { crop.compress(Bitmap.CompressFormat.PNG, 100, it) }
         assertTrue(out.length() > 0)
+
+        // v1.2.14: 여울(연분홍)·솔이(하늘색) 크리처와 흰 원형 아바타가 실제로 그려졌는지도 함께 확인합니다.
+        assertTrue("여울 크리처의 연분홍(#FFB6C1 계열)이 보이지 않습니다", anyNear(area, 0xFFFFB6C1.toInt(), 30))
+        assertTrue("솔이 크리처의 하늘색(#4FC3F7 계열)이 보이지 않습니다", anyNear(area, 0xFF4FC3F7.toInt(), 30))
+        assertTrue("아바타의 흰 원이 보이지 않습니다", anyNear(area, 0xFFFDFDFD.toInt(), 6))
 
         assertTrue(
             "레일 높이가 ${(box[3] - box[1] + 1) / pxPerDp}dp 입니다(계산값 ${fit.heightDp}dp)",

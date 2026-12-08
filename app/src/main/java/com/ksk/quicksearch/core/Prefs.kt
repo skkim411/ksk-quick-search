@@ -8,6 +8,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 private val Context.kskStore: DataStore<Preferences> by preferencesDataStore(name = "ksk_prefs")
 
@@ -118,6 +120,35 @@ object Prefs {
     private fun forgetCached() {
         cachedSettings = null
     }
+
+    /**
+     * v1.2.14: 검색 화면이 뜨기 **전에** 설정을 미리 읽어 둡니다(동기).
+     *
+     * 성국님 증상: "아직도 깜빡임이 고쳐지지 않았어". 콜드 스타트 때는 설정을 읽기 전이라 첫 프레임부터
+     * 몇 프레임동안 버튼 줄이 **비어 있다가** 나타났습니다(팝인). `SearchActivity.onCreate` 가
+     * `setContent` 전에 이 함수를 부르면, 첫 프레임부터 이미 실제 버튼 구성으로 그려집니다.
+     *
+     * 작은 파일 하나(수 KB)를 읽으므로 보통 수 ms 입니다. [timeoutMs] 는 그조차 늦는 기기를 위한
+     * 안전장치로, 시간을 넘기면 포기하고 기존처럼 백그라운드 읽기로 넘어갑니다(화면은 예전과 같이 동작).
+     *
+     * @return 읽어 둔 설정이 준비됐으면 true.
+     */
+    fun primeSettingsBlocking(context: Context, timeoutMs: Long = PRIME_TIMEOUT_MS): Boolean {
+        if (cachedSettings != null) return true
+        val loaded = runCatching {
+            runBlocking { withTimeoutOrNull(timeoutMs) { settings(context) } }
+        }.getOrNull()
+        return loaded != null
+    }
+
+    /**
+     * v1.2.14: 기억해 둔 **키보드 높이**를 화면을 그리기 전에 메모리에 올려 둡니다.
+     * (SharedPreferences 동기 읽기 — [imeBottomPx] 와 같은 값이지만 첫 프레임 전에 읽어 둔다는 뜻을 드러냅니다.)
+     */
+    fun primeImeBottomPx(context: Context): Int = imeBottomPx(context)
+
+    /** [primeSettingsBlocking] 이 기다려 주는 최대 시간(ms). */
+    const val PRIME_TIMEOUT_MS = 400L
 
     suspend fun save(context: Context, settings: AppSettings) {
         context.kskStore.edit { prefs ->

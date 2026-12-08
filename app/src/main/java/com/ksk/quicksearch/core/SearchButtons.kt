@@ -1,5 +1,7 @@
 package com.ksk.quicksearch.core
 
+import com.ksk.quicksearch.R
+
 /**
  * v1.2.3: 검색창 위 오른쪽에 세로로 쌓이는 원형 라인 버튼들의 **구성 규칙**.
  * v1.2.4: 버튼 순서를 설정에서 바꾸고, 아이콘 사이에 **빈 공간**을 넣을 수 있습니다.
@@ -18,6 +20,7 @@ package com.ksk.quicksearch.core
  *    그 버튼의 id는 `app:<패키지명>` 모양입니다([appId] · [packageOf]).
  *  - v1.2.8: 버튼 안쪽에는 가능하면 **폰에 설치된 그 앱의 실제 아이콘**을 씁니다([iconPackages]).
  *    미설치이거나 단위 테스트처럼 아이콘을 읽을 수 없는 환경에서는 기존 원형 라인 심볼로 돌아갑니다.
+ *  - v1.2.14: 여울·솔이는 폰의 피클 앱 아이콘 대신 **앱에 내장한 캐릭터 아이콘**을 씁니다([builtInIcon]).
  *
  * 새 외부 검색 버튼을 붙일 때는 [ALL]에 id를 하나 더 넣고, 화면 쪽 `railSpecs`에
  * 아이콘·색만 적으면 이 확장 규칙에 그대로 얹힙니다. (켜고 끄는 토글은 Prefs에 키를 하나 더 둡니다.)
@@ -198,7 +201,7 @@ object SearchButtons {
      *  - 네이버 증권·쇼핑은 네이버 앱(`com.nhn.android.search`) 안에서 여는 기능이라,
      *    증권·쇼핑 **전용 앱이 설치돼 있을 때만** 그 아이콘을 쓰고(없으면 기존 차트·장바구니 심볼 유지)합니다.
      *  - 그 밖의 감지된 앱 버튼은 그 앱 자신의 패키지입니다.
-     *  - 여울·솔이는 캐릭터를 직접 그리므로 빈 목록입니다.
+     *  - 여울·솔이는 **앱에 내장한 캐릭터 아이콘**([builtInIcon])을 쓰므로 빈 목록입니다(v1.2.14).
      *  - **국가법령정보는 v1.2.10부터 빈 목록**입니다. 공식 앱이 설치돼 있어도 그 앱 아이콘을 쓰지 않고,
      *    언제나 대한민국 정부 상징(태극, `ic_gov_kr`)을 그립니다.
      */
@@ -211,5 +214,22 @@ object SearchButtons {
         LAW -> emptyList()
         PICKLE, SECURE_FOLDER -> emptyList()
         else -> packageOf(id)?.let { listOf(it) } ?: emptyList()
+    }
+
+    /**
+     * v1.2.14: 여울·솔이 버튼이 쓰는 **앱에 내장한 아이콘 리소스**.
+     *
+     * v1.2.9~v1.2.13은 폰에 설치된 피클 앱 아이콘(`PackageManager`)을 읽어 색만 입혔습니다. 그래서
+     *  - 피클 앱이 없으면 `ㅍ`·`ㄹ` 글자로 돌아가고,
+     *  - 삼성 One UI 처럼 스쿼클 마스크가 씌워진 아이콘이 오면 모양이 뭉개졌습니다.
+     * 이제는 성국님이 노션 `📥 Raw > 11` 에 올린 **솔이·여울이 캐릭터 아이콘**을 PNG 로 앱에 넣어
+     * 그대로 그립니다(원 밖 배경만 투명하게 다듬음). 설치 여부·색 변환과 무관하게 늘 같은 그림입니다.
+     *
+     * @return 내장 아이콘을 쓰는 버튼이면 그 리소스, 아니면 null.
+     */
+    fun builtInIcon(id: String): Int? = when (id.trim()) {
+        PICKLE -> R.drawable.ic_pickle_yeoul
+        SECURE_FOLDER -> R.drawable.ic_pickle_sol
+        else -> null
     }
 }

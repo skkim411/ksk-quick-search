@@ -9,8 +9,10 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import com.ksk.quicksearch.core.ImeHold
 import com.ksk.quicksearch.ui.theme.KskTheme
@@ -38,6 +40,10 @@ import kotlin.math.roundToInt
 @Config(sdk = [34], application = Application::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RailImeHoldLayoutTest {
+
+    private companion object {
+        const val SEARCH_ROW_TAG = "searchRow"
+    }
 
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
@@ -77,7 +83,7 @@ class RailImeHoldLayoutTest {
                     imeExtraPx = s.ime.value,
                     holdPadPx = ImeHold.holdPadPx(s.ime.value, s.cached.value, s.reached.value),
                     results = {},
-                    searchRow = { Box(Modifier.fillMaxWidth().height(46.dp)) }
+                    searchRow = { Box(Modifier.fillMaxWidth().height(46.dp).testTag(SEARCH_ROW_TAG)) }
                 )
             }
         }
@@ -106,6 +112,37 @@ class RailImeHoldLayoutTest {
         ime.value = extraImePx
         composeRule.waitForIdle()
         return railBounds()
+    }
+
+    /** 맨 아래 검색창의 위쪽 좌표(px). */
+    private fun searchRowTop(): Int =
+        composeRule.onNodeWithTag(SEARCH_ROW_TAG).fetchSemanticsNode().boundsInRoot.top.roundToInt()
+
+    /**
+     * v1.2.14(성국님 "아직도 깜빡임이 고쳐지지 않았어"): 키보드가 올라오는 동안 아이콘 줄만 위에 떠 있고
+     * 검색창이 맨 아래에서 위로 기어 올라오면 화면 하단이 흔들려 보입니다.
+     * 이제 비워 둘 여백을 Column 전체에 넣어 **검색창도 첫 프레임부터 최종 자리**에 있습니다.
+     */
+    @Test
+    fun `키보드가 오르는 모든 프레임에서 검색창도 1px 움직이지 않는다`() {
+        val scene = showScene()
+        val first = searchRowTop()
+        // 다 올라온 뒤(고정 해제)의 자리도 같아야 합니다.
+        val frames = listOf(0, 1, 60, 300, 450, 750, cached - 1, cached)
+        for (current in frames) {
+            scene.ime.value = current
+            composeRule.waitForIdle()
+            assertEquals(
+                "currentExtraImePx=$current 에서 검색창이 움직였습니다(첫 프레임 ${first}px → ${searchRowTop()}px)",
+                first,
+                searchRowTop()
+            )
+        }
+        // 고정을 풀어도(키보드 높이 = 기억한 높이) 같은 자리입니다.
+        scene.reached.value = true
+        composeRule.waitForIdle()
+        assertEquals("고정을 푼 뒤 검색창이 움직였습니다", first, searchRowTop())
+        println("v1.2.14 searchRow top=$first (고정 해제 후에도 같음)")
     }
 
     @Test
