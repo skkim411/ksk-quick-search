@@ -416,7 +416,71 @@ object Prefs {
             context.applicationContext
                 .getSharedPreferences(RAIL_STORE, Context.MODE_PRIVATE)
                 .edit()
-                .clear()
+                .remove(RAIL_TOP_KEY)
+                .remove(RAIL_AVAIL_KEY)
+                .remove(RAIL_FIT_KEY)
+                .apply()
+        }
+    }
+
+    // ------------------------------------------------------- 키보드 높이 기억 (v1.2.18)
+
+    /**
+     * v1.2.18(성국님 지시 "검색창도 키보드가 펼쳐진 상태를 기준으로 위치해줘"):
+     * **키보드가 완전히 펼쳐졌을 때의 순수 높이(px)** 를 화면 높이(dp)별로 기억합니다.
+     *
+     * 검색창을 앱을 켠 **첫 프레임부터** 키보드 위 최종 자리에 그리려면, 키보드가 실제로 올라오기 전에
+     * 그 높이를 알아야 합니다. 아이콘 줄 위치와 같은 파일(SharedPreferences `ksk_rail`)에 두어
+     * `setContent` 전에 **동기로** 읽습니다(디스크를 비동기로 읽는 DataStore 와 달리 첫 프레임에 쓸 수 있음).
+     *
+     * 화면 높이별로 따로 두는 이유: 회전·분할 화면처럼 화면이 달라지면 키보드 높이도 달라지므로,
+     * 다른 화면에서 잰 값으로 붙잡아 두면 검색창이 엉뚱한 자리에 서게 됩니다. 없으면 0(붙잡지 않음).
+     */
+    private const val IME_PX_PREFIX = "ime_px_"
+
+    /** 프로세스가 기억한 화면 높이별 키보드 높이. 아직 읽은 적이 없으면 null. */
+    @Volatile
+    private var rememberedImePx: Map<Int, Int>? = null
+
+    /** 화면 높이별 키보드 높이 표(처음 부를 때만 디스크에서 읽습니다). */
+    private fun imePxMap(context: Context): Map<Int, Int> {
+        rememberedImePx?.let { return it }
+        val prefs = runCatching {
+            context.applicationContext.getSharedPreferences(RAIL_STORE, Context.MODE_PRIVATE)
+        }.getOrNull()
+        val out = HashMap<Int, Int>()
+        prefs?.all?.forEach { (name, value) ->
+            if (!name.startsWith(IME_PX_PREFIX) || value !is Int) return@forEach
+            val screenDp = name.removePrefix(IME_PX_PREFIX).toIntOrNull() ?: return@forEach
+            if (value > 0 && screenDp > 0) out[screenDp] = value
+        }
+        rememberedImePx = out
+        return out
+    }
+
+    /** 이 화면 높이에서 마지막으로 확인한 키보드가 완전히 펼쳐진 높이(px). 모르면 0. */
+    fun savedImePx(context: Context, screenHeightDp: Int): Int =
+        imePxMap(context)[screenHeightDp] ?: 0
+
+    /** 화면을 그리기 전에 키보드 높이 표를 메모리에 올려 둡니다(동기 · 작은 값 몇 개). */
+    fun primeSavedImePx(context: Context) {
+        imePxMap(context)
+    }
+
+    /**
+     * 이번에 확인한 키보드가 완전히 펼쳐진 높이를 기억합니다.
+     * 붙잡아 두기를 풀 때 실제 높이가 저장 값과 다르면 이 함수로 갱신합니다.
+     */
+    fun saveSavedImePx(context: Context, screenHeightDp: Int, imePx: Int) {
+        if (imePx <= 0 || screenHeightDp <= 0) return
+        val current = imePxMap(context)
+        if (current[screenHeightDp] == imePx) return
+        rememberedImePx = HashMap(current).apply { put(screenHeightDp, imePx) }
+        runCatching {
+            context.applicationContext
+                .getSharedPreferences(RAIL_STORE, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(IME_PX_PREFIX + screenHeightDp, imePx)
                 .apply()
         }
     }

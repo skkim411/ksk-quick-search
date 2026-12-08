@@ -14,8 +14,8 @@ android {
         applicationId = "com.ksk.quicksearch"
         minSdk = 26
         targetSdk = 34
-        versionCode = 25
-        versionName = "1.2.17"
+        versionCode = 26
+        versionName = "1.2.18"
         vectorDrawables { useSupportLibrary = true }
     }
 

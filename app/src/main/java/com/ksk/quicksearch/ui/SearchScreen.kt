@@ -29,6 +29,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -119,6 +120,11 @@ import kotlin.math.roundToInt
  *    모두 없앴습니다. 아이콘 줄은 **화면 위에서 잰 절대 Y좌표**에 그립니다([RailAnchor]).
  *    처음 한 번은 화면 맨 위에 그린 뒤, 키보드가 열려 자리가 잡히면 그 자리를 저장만 하고,
  *    다음부터는 앱을 열자마자 첫 프레임부터 그 자리에 고정해 키보드·검색창과 완전히 무관하게 둡니다.
+ *  - v1.2.18(성국님 지시 "검색창도 키보드가 펼쳐진 상태를 기준으로 위치해줘"): **검색창도** 첫 프레임부터
+ *    키보드 위 최종 자리에 둡니다. 마지막으로 확인한 "키보드가 완전히 펼쳐진 높이"([Prefs.savedImePx])를
+ *    화면 아래에 미리 비워 두고, 키보드가 그 높이의 85%까지 올라와 180ms 조용해지면
+ *    붙잡아 두기를 풀어 실제 키보드를 따라가게 합니다. 앱을 켜거나 다시 앞으로 나올 때(
+ *    [rememberReopenCleared])는 **그 자리에서 곧바로** 다시 붙잡습니다(첫 프레임부터 최종 자리).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -166,6 +172,13 @@ fun SearchRoute(
     // 저장 값은 버튼 구성·화면 높이가 같을 때만 씁니다(아니면 다시 잽니다).
     val screenHeightDp = LocalConfiguration.current.screenHeightDp
     val storedRailAnchor = remember { Prefs.railAnchor(context) }
+
+    // v1.2.18: 마지막으로 확인한 "키보드가 완전히 펼쳐진 높이"(px). 앱을 켠 **첫 프레임부터** 검색창을
+    //  키보드 위 최종 자리에 두는 데 씁니다. 다시 열릴 때(clearTick)는 방금 갱신된 값을 읽도록
+    //  메모리 캐시에서 한 번 더 읽습니다.
+    val savedImePx = remember(screenHeightDp, clearTick) {
+        Prefs.savedImePx(context, screenHeightDp)
+    }
 
     // v1.2.14: 여울·솔이는 노션 `📥 Raw > 11` 의 캐릭터 아이콘을 **앱에 내장**해 그립니다.
     //  설치된 피클 앱 아이콘을 PackageManager 로 읽어 색만 입히던 v1.2.9~v1.2.13 과 달리,
@@ -246,7 +259,8 @@ fun SearchRoute(
     LaunchedEffect(clearTick) {
         if (clearTick == 0) return@LaunchedEffect
         // v1.2.17: 아이콘 줄은 저장한 절대 좌표에 있으므로 키보드가 올라와도 움직이지 않습니다.
-        //  검색창만 키보드를 따라 올라갑니다.
+        // v1.2.18: 검색창도 저장해 둔 키보드 높이에 미리 붙잡아 두므로(SearchScaffold) 첫 프레임부터
+        //  최종 자리에 있습니다. 여기서는 포커스·키보드만 다시 요청합니다.
         requestSearchFocus(focusRequester)
         onShowKeyboard()
     }
@@ -304,6 +318,8 @@ fun SearchRoute(
     SearchScaffold(
         railSpecs = railSpecs,
         imeExtraPx = currentExtraImePx,
+        savedImePx = savedImePx,
+        imeHoldResetTick = clearTick,
         railAnchor = railAnchor,
         railRestKey = railRestKey,
         results = { railFit ->
@@ -481,11 +497,41 @@ private const val RAIL_BOTTOM_PAD_DP = 8
 private const val RAIL_SETTLE_MS = 180L
 
 /**
+ * v1.2.18: 검색창을 붙잡아 둔 것을 풀어도 된다고 보는 키보드 높이의 비율.
+ * 저장한 높이의 85%까지 올라오면 "다 펼쳐졌다"고 봅니다(기종에 따라 몇 px 작게 보고됩니다).
+ */
+private const val IME_HOLD_REACH_RATIO = 0.85f
+
+/**
+ * v1.2.18: 키보드가 그 높이에 닿은 뒤 **값이 이만큼 조용해져야** 붙잡아 둔 것을 풉니다(ms).
+ * 중간 높이에서 180ms 멈췄다고 바로 풀면 검색창이 아래로 떨어졌다가 다시 튀어 오릅니다.
+ */
+private const val IME_HOLD_SETTLE_MS = 180L
+
+/**
+ * v1.2.18: 키보드가 아예 안 뜨는 환경(하드웨어 키보드 등)에서 영원히 붙잡아 두지 않도록 두는
+ * 안전 시간(ms). 지나면 풀어, 비워 둔 자리가 빈 공간으로 남지 않게 합니다.
+ */
+private const val IME_HOLD_TIMEOUT_MS = 1500L
+
+/**
  * v1.2.17(성국님 확정안 — 상단 기준 절대 Y좌표 고정): 검색 화면의 세로 배치 —
  * 위쪽 결과 영역(아이콘 줄 포함) + 상태줄 + 맨 아래 검색창.
  *
  * [imeExtraPx] 는 **시스템 바 위로 더 올라온 키보드 높이(px)** 로, 화면 아래를 그만큼 비워 검색창을
- * 키보드 바로 위에 붙입니다(검색창은 예전처럼 키보드를 그대로 따라 올라갔다 내려옵니다).
+ * 키보드 바로 위에 붙입니다.
+ *
+ * v1.2.18부터는 검색창도 **앱을 켠 첫 프레임부터 최종 자리**에 있습니다.
+ *  - [savedImePx] > 0 이면(지난번에 키보드가 완전히 펼쳐진 높이를 확인해 둔 경우) 그 높이만큼 화면
+ *    아래를 **미리** 비우고 시작합니다. 키보드가 아직 올라오지 않아도 검색창이 최하단에서 위로
+ *    올라오는 모습이 보이지 않습니다.
+ *  - 키보드가 `savedImePx * 0.85` 이상으로 올라와 [imeSettleMs] 동안 값이 조용해지면 붙잡아 둔 것을
+ *    풉니다(그 뒤로는 실제 키보드를 그대로 따라갑니다). 풀 때 실제 높이가 저장 값과 다르면 새 값으로
+ *    저장합니다.
+ *  - 저장 값이 아직 없으면(처음 켜는 날) 이번 화면은 예전처럼 검색창이 키보드를 따라가고, 키보드가
+ *    다 올라온 높이를 **저장만** 해 둡니다. 다음에 켜는 첫 프레임부터 그 자리에 있습니다.
+ *  - 키보드가 아예 안 뜨는 환경을 위해 [imeTimeoutMs] 안전 시간을 둡니다.
+ *  - 앱이 다시 앞으로 나오면([imeHoldResetTick] 이 커지면) **그 자리에서** 다시 붙잡습니다.
  *
  * 아이콘 줄은 더 이상 검색창에 붙어 있지 않습니다([RailAnchor]).
  *  - [railAnchor] 가 있으면(두 번째 실행부터) 앱을 열자마자 **첫 프레임부터** 저장된 절대 Y좌표
@@ -502,8 +548,12 @@ internal fun SearchScaffold(
     imeExtraPx: Int,
     railAnchor: Prefs.RailAnchorState?,
     railRestKey: String,
+    savedImePx: Int = 0,
+    imeHoldResetTick: Int = 0,
     modifier: Modifier = Modifier,
     railSettleMs: Long = RAIL_SETTLE_MS,
+    imeSettleMs: Long = IME_HOLD_SETTLE_MS,
+    imeTimeoutMs: Long = IME_HOLD_TIMEOUT_MS,
     results: @Composable BoxWithConstraintsScope.(RailFit.Fit?) -> Unit,
     status: (@Composable () -> Unit)? = null,
     searchRow: @Composable () -> Unit
@@ -512,13 +562,60 @@ internal fun SearchScaffold(
     val context = LocalContext.current
     val bottomPadPx = with(density) { RAIL_BOTTOM_PAD_DP.dp.roundToPx() }
     val minTopPx = with(density) { RailAnchor.TOP_PAD_DP.dp.roundToPx() }
-    // 검색창은 순수 imeExtraPx만 따라 키보드 바로 위에 붙습니다(아이콘 줄과 무관).
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+
+    // v1.2.18: 검색창을 키보드 위 최종 자리에 붙잡아 둘지.
+    //  앱을 켜거나 다시 앞으로 나오면(imeHoldResetTick) 저장한 키보드 높이로 **동기 리셋**합니다.
+    val holding = rememberSearchImeHolding(savedImePx, imeHoldResetTick)
+    val reachPx = (savedImePx * IME_HOLD_REACH_RATIO).toInt()
+    val latestImePx by rememberUpdatedState(imeExtraPx)
+    // 붙잡아 두는 동안에는 **저장한 키보드 높이만큼 미리 비워** 두어, 키보드가 아직 없어도 검색창이
+    //  최종 자리에 있습니다. 키보드가 그보다 더 올라오면(더 큰 키보드) 그쪽을 따라갑니다.
+    val effectiveImePx =
+        if (holding.value && savedImePx > 0) maxOf(imeExtraPx, savedImePx) else imeExtraPx
+
+    // v1.2.18: 키보드가 다 펼쳐졌으면(85% 이상 닿고 · 값이 조용함) 붙잡아 두기를 풉니다.
+    //  중간 높이에서 풀면 검색창이 아래로 떨어졌다 튀므로, "닿았고 조용해졌다"를 둘 다 봅니다.
+    LaunchedEffect(imeExtraPx, savedImePx, holding.value) {
+        if (!holding.value || savedImePx <= 0) return@LaunchedEffect
+        if (imeExtraPx < reachPx) return@LaunchedEffect
+        if (imeSettleMs > 0) delay(imeSettleMs)
+        val reached = latestImePx
+        if (!holding.value || reached < reachPx) return@LaunchedEffect
+        holding.value = false
+        if (reached != savedImePx) Prefs.saveSavedImePx(context, screenHeightDp, reached)
+    }
+
+    // v1.2.18: 저장 값이 아직 없으면(처음 켜는 날 · 이어받기 첫 실행) 키보드가 다 올라와 값이 조용해진
+    //  순간의 높이를 **저장만** 합니다. 이번 화면은 예전처럼 검색창이 키보드를 따라가고(붙잡지 않음),
+    //  다음에 켜는 첫 프레임부터 이 높이로 최종 자리에 있게 됩니다.
+    LaunchedEffect(imeExtraPx, savedImePx) {
+        if (savedImePx > 0 || imeExtraPx <= 0) return@LaunchedEffect
+        if (imeSettleMs > 0) delay(imeSettleMs)
+        val reached = latestImePx
+        if (reached <= 0) return@LaunchedEffect
+        Prefs.saveSavedImePx(context, screenHeightDp, reached)
+    }
+
+    // v1.2.18: 키보드가 아예 안 뜨는 환경(하드웨어 키보드 등)에서는 영원히 붙잡아 두지 않습니다.
+    LaunchedEffect(imeHoldResetTick, savedImePx, holding.value) {
+        if (!holding.value || savedImePx <= 0) return@LaunchedEffect
+        if (imeTimeoutMs > 0) delay(imeTimeoutMs)
+        if (!holding.value) return@LaunchedEffect
+        val reached = latestImePx
+        holding.value = false
+        // 키보드가 일부라도 올라왔는데 저장 값과 다르면 그 값을 새 기준으로 삼습니다(안 뜨면 그대로 둠).
+        if (reached > 0 && reached != savedImePx) {
+            Prefs.saveSavedImePx(context, screenHeightDp, reached)
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(BgColor)
             .windowInsetsPadding(WindowInsets.systemBars)
-            .padding(bottom = with(density) { imeExtraPx.toDp() })
+            .padding(bottom = with(density) { effectiveImePx.toDp() })
     ) {
         // v1.2.8: 결과 목록과 세로 버튼 줄이 함께 쓰는 영역의 높이를 실제로 재서(BoxWithConstraints),
         // 그 안에 버튼 N개가 모두 들어가도록 크기를 정합니다.
@@ -769,6 +866,26 @@ internal fun rememberReopenCleared(clearTick: Int): Boolean {
     if (handled == clearTick) return false
     handled = clearTick
     return clearTick > 0
+}
+
+/**
+ * v1.2.18(성국님 지시 "검색창도 키보드가 펼쳐진 상태를 기준으로 위치해줘"):
+ * 검색창을 키보드 위 최종 자리에 붙잡아 둘지 정하는 상태.
+ *
+ *  - 앱을 켜면 [savedImePx] > 0 일 때 붙잡은 채로 시작합니다(첫 프레임부터 최종 자리).
+ *  - 다시 앞으로 나올 때([resetTick] 이 커질 때)는 `LaunchedEffect` 가 돌기 전인 **이번 구성에서
+ *    곧바로** 다시 붙잡습니다. 효과에 맡기면 첫 프레임에 검색창이 최하단에 있다가 올라오는 모습이
+ *    한 번 보입니다(성국님이 보신 잔여 깜빡임).
+ */
+@Composable
+internal fun rememberSearchImeHolding(savedImePx: Int, resetTick: Int): MutableState<Boolean> {
+    val holding = remember { mutableStateOf(savedImePx > 0) }
+    var handled by remember { mutableIntStateOf(resetTick) }
+    if (handled != resetTick) {
+        handled = resetTick
+        holding.value = savedImePx > 0
+    }
+    return holding
 }
 
 /**

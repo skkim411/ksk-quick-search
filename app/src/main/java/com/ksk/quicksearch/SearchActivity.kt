@@ -63,8 +63,11 @@ class SearchActivity : ComponentActivity() {
         //  동기로 읽어 둡니다. 이게 없으면 콜드 스타트 첫 프레임들에서 버튼 줄이 비었다가 나타나고,
         //  키보드 높이를 모른 채 그려 아이콘 줄이 아래에서 위로 올라왔습니다.
         //  - v1.2.17: 아이콘 줄의 저장된 절대 위치(SharedPreferences · 즉시)
+        //  - v1.2.18: 키보드가 완전히 펼쳐졌을 때의 높이(SharedPreferences · 즉시) — 첫 프레임부터
+        //    검색창을 키보드 위 최종 자리에 그리는 데 씁니다.
         //  - 설정(DataStore · 최대 400ms까지만 기다림. 넘으면 예전처럼 백그라운드 읽기로 넘어감)
         Prefs.primeRailAnchor(this)
+        Prefs.primeSavedImePx(this)
         Prefs.primeSettingsBlocking(this)
 
         setContent {
