@@ -60,14 +60,40 @@ object AppIndexer {
         return out
     }
 
+    /** v1.2.10: 설치 앱 목록에서 메인 Pickle 앱 패키지를 기억한다(프로세스 수명 동안). */
+    private val picklePackageValue = java.util.concurrent.atomic.AtomicReference<String?>(null)
+    private val picklePackageKnown = java.util.concurrent.atomic.AtomicBoolean(false)
+
     /**
      * v1.2.9: 여울·솔이 버튼에 쓸 **피클 앱 원본 아이콘**의 패키지명.
      *
      * 여울 버튼이 여는 앱(일반 영역에 설치된 Pickle)과 같은 앱이고, 솔이(보안폴더)도 원본 아이콘이
      * 같으므로 둘 다 이 패키지의 아이콘을 씁니다. 피클 앱이 없으면 null 입니다.
+     *
+     * v1.2.10: 설치 앱 전체를 훑는 무거운 조회라, 한 번 찾으면 프로세스가 끝날 때까지 기억합니다.
+     * 앱을 켜자마자 백그라운드에서 한 번 부르면 화면은 [cachedPickleIconPackage] 로 **첫 프레임부터**
+     * 같은 값을 쓰므로, `ㅍ`·`ㄹ` 이 잠깐 보였다가 피클 아이콘으로 바뀌는 잔상이 생기지 않습니다.
      */
-    fun pickleIconPackage(context: Context): String? =
-        PickleApps.findPackage(installedApps(context), selfPackage = context.packageName)
+    fun pickleIconPackage(context: Context): String? {
+        if (picklePackageKnown.get()) return picklePackageValue.get()
+        val found = PickleApps.findPackage(installedApps(context), selfPackage = context.packageName)
+        picklePackageValue.set(found)
+        picklePackageKnown.set(true)
+        return found
+    }
+
+    /** v1.2.10: 이미 찾아 둔 피클 앱 패키지(찾기 전이면 null). 화면 그리는 중에 불러도 됩니다. */
+    fun cachedPickleIconPackage(): String? =
+        if (picklePackageKnown.get()) picklePackageValue.get() else null
+
+    /** v1.2.10: 피클 앱 패키지를 이미 찾아 봤는가(찾기 전과 미설치를 구분). */
+    fun isPickleIconPackageKnown(): Boolean = picklePackageKnown.get()
+
+    /** v1.2.10: 기억한 피클 패키지를 지웁니다(테스트·설치 변경 반영용). */
+    fun forgetPickleIconPackage() {
+        picklePackageValue.set(null)
+        picklePackageKnown.set(false)
+    }
 
     /**
      * 앱 목록 + 단축어 → 색인 씨앗.

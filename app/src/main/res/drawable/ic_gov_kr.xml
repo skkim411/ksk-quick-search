@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  v1.2.10: 국가법령정보(law.go.kr) 버튼에 쓰는 **대한민국 정부 상징(태극 문양)**.
+
+  v1.2.8~1.2.9는 국가법령정보 공식 앱(com.insideinfo.KoreaLawHybrid)이 설치돼 있으면 그 앱 아이콘을,
+  없으면 저울 선 그림을 썼습니다. v1.2.10부터는 설치 여부와 상관없이 **항상 이 태극 상징**을 그립니다.
+
+  모양은 대한민국 국기(태극기)의 태극을 기울이지 않고 세운 것입니다.
+  - 빨강(양): 위쪽 + 왼쪽으로 내려오는 머리   · #CD2E3A (태극기 표준 색)
+  - 파랑(음): 아래쪽 + 오른쪽으로 올라가는 머리 · #0047A0 (태극기 표준 색)
+  - 나누는 선은 지름을 반으로 가른 두 반원(반지름 R/2)입니다. 왼쪽 반원은 아래로, 오른쪽 반원은 위로 불룩합니다.
+  흰 원 위에 태극을 얹어, 작은 원형 버튼에서도 두 색의 경계와 여백이 또렷하게 보이도록 했습니다.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- 바탕: 흰 원(정부 상징의 바탕색). 버튼 원형을 그대로 채웁니다. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M24,0a24,24 0 1,1 0,48a24,24 0 1,1 0,-48z" />
+
+    <!-- 태극: 반지름 24 → 버튼 지름의 74%(17.8)로 줄여 가운데에 놓습니다. -->
+    <group
+        android:pivotX="0"
+        android:pivotY="0"
+        android:scaleX="0.74"
+        android:scaleY="0.74"
+        android:translateX="24"
+        android:translateY="24">
+
+        <!-- 빨강(양) -->
+        <path
+            android:fillColor="#FFCD2E3A"
+            android:pathData="M-24,0a12,12 0 0,0 24,0a12,12 0 0,1 24,0a24,24 0 0,0 -48,0z" />
+
+        <!-- 파랑(음) -->
+        <path
+            android:fillColor="#FF0047A0"
+            android:pathData="M-24,0a24,24 0 0,0 48,0a12,12 0 0,0 -24,0a12,12 0 0,1 -24,0z" />
+    </group>
+</vector>

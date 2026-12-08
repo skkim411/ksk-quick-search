@@ -77,7 +77,7 @@ object Prefs {
 
     suspend fun settings(context: Context): AppSettings {
         val prefs = context.kskStore.data.first()
-        return AppSettings(
+        val settings = AppSettings(
             notionToken = prefs[NOTION_TOKEN].orEmpty(),
             driveAccessToken = prefs[DRIVE_ACCESS].orEmpty(),
             driveRefreshToken = prefs[DRIVE_REFRESH].orEmpty(),
@@ -95,6 +95,28 @@ object Prefs {
             searchApps = parseSearchApps(prefs[SEARCH_APPS].orEmpty()),
             buttonOrder = parseButtonOrder(prefs[BUTTON_ORDER].orEmpty())
         )
+        cachedSettings = settings
+        return settings
+    }
+
+    // ---------------------------------------------------------------- 첫 화면용 설정 기억 (v1.2.10)
+
+    /**
+     * v1.2.10: 마지막으로 읽은 설정. 아직 읽은 적이 없으면 null.
+     *
+     * 앱을 켤 때 검색 화면이 **기본값 레일을 한 번 그렸다가 실제 설정으로 다시 그리는** 일을 없애기 위해,
+     * 앱이 뜨는 즉시(QuickSearchApp) 백그라운드에서 [settings] 를 한 번 읽어 두고, 검색 화면은
+     * 이 값이 있으면 첫 프레임부터 그 값으로 그립니다. 화면 그리는 중에 불러도 됩니다(디스크를 읽지 않음).
+     */
+    @Volatile
+    private var cachedSettings: AppSettings? = null
+
+    /** 이미 읽어 둔 설정(없으면 null). */
+    fun cached(): AppSettings? = cachedSettings
+
+    /** 설정을 바꾼 뒤에는 기억한 값을 비워, 다음에 읽을 때 디스크에서 새로 읽게 합니다. */
+    private fun forgetCached() {
+        cachedSettings = null
     }
 
     suspend fun save(context: Context, settings: AppSettings) {
@@ -115,6 +137,7 @@ object Prefs {
             // 앱 단축어 · 검색 가능 앱 · 버튼 순서는 설정 화면의 전용 함수로만 바꿉니다.
             // 다른 항목 저장 때 덮어쓰지 않습니다.
         }
+        cachedSettings = settings
     }
 
     /**
@@ -133,6 +156,7 @@ object Prefs {
                 SearchButtons.SECURE_FOLDER -> prefs[BAR_SECURE_FOLDER_ON] = enabled
             }
         }
+        forgetCached()
     }
 
     // ---------------------------------------------------------------- 검색 가능 앱 (v1.2.3)
@@ -160,6 +184,7 @@ object Prefs {
             prefs[SEARCH_APPS] = formatSearchApps(current)
             updated = current
         }
+        forgetCached()
         return updated
     }
 
@@ -175,6 +200,7 @@ object Prefs {
     suspend fun setButtonOrder(context: Context, order: List<String>): List<String> {
         val value = normalizeOrder(order)
         context.kskStore.edit { prefs -> prefs[BUTTON_ORDER] = value.joinToString("\n") }
+        forgetCached()
         return value
     }
 
@@ -249,6 +275,7 @@ object Prefs {
             prefs[APP_ALIASES] = formatAliases(current)
             updated = current
         }
+        forgetCached()
         return updated
     }
 
@@ -281,5 +308,6 @@ object Prefs {
 
     suspend fun setDriveAccessToken(context: Context, token: String) {
         context.kskStore.edit { prefs -> prefs[DRIVE_ACCESS] = token }
+        forgetCached()
     }
 }

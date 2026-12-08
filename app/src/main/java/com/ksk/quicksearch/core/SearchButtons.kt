@@ -194,18 +194,21 @@ object SearchButtons {
     /**
      * v1.2.8: 버튼 안쪽에 쓸 **실제 앱 아이콘**의 패키지 후보(앞에서부터 시도).
      *
-     *  - 구글(크롬) · 네이버 지도 · 국가법령정보 · 유튜브는 각 앱의 아이콘을 그대로 씁니다.
+     *  - 구글(크롬) · 네이버 지도 · 유튜브는 각 앱의 아이콘을 그대로 씁니다.
      *  - 네이버 증권·쇼핑은 네이버 앱(`com.nhn.android.search`) 안에서 여는 기능이라,
      *    증권·쇼핑 **전용 앱이 설치돼 있을 때만** 그 아이콘을 쓰고(없으면 기존 차트·장바구니 심볼 유지)합니다.
      *  - 그 밖의 감지된 앱 버튼은 그 앱 자신의 패키지입니다.
      *  - 여울·솔이는 캐릭터를 직접 그리므로 빈 목록입니다.
+     *  - **국가법령정보는 v1.2.10부터 빈 목록**입니다. 공식 앱이 설치돼 있어도 그 앱 아이콘을 쓰지 않고,
+     *    언제나 대한민국 정부 상징(태극, `ic_gov_kr`)을 그립니다.
      */
     fun iconPackages(id: String): List<String> = when (id.trim()) {
         GOOGLE -> listOf(CHROME_PACKAGE)
         MAP -> listOf(NAVER_MAP_PACKAGE)
         STOCK -> listOf(NAVER_STOCK_PACKAGE)
         SHOP -> listOf(NAVER_SHOP_PACKAGE)
-        LAW -> listOf(LAW_PACKAGE)
+        // v1.2.10: 국가법령정보는 설치 앱 아이콘을 쓰지 않습니다(정부 상징 고정).
+        LAW -> emptyList()
         PICKLE, SECURE_FOLDER -> emptyList()
         else -> packageOf(id)?.let { listOf(it) } ?: emptyList()
     }

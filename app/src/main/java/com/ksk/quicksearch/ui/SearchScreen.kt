@@ -1,5 +1,6 @@
 package com.ksk.quicksearch.ui
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -84,6 +85,9 @@ import kotlinx.coroutines.withContext
  *    자리(세로 높이)가 모자라면 [RailFit] 이 버튼·간격·아이콘·글자를 같은 비율로 줄여 다 들어가게 합니다(최대 36dp · 간격 7dp).
  *    v1.2.9: 여울·솔이는 **피클 앱 원본 아이콘**을 원형으로 잘라 연분홍·하늘색만 입혀 그리고(ColorFilter Modulate),
  *    피클 앱이 없는 환경에서만 `ㅍ`·`ㄹ` 캐릭터로 돌아갑니다.
+ *    v1.2.10: 국가법령정보 버튼은 설치 앱 아이콘·저울 대신 **대한민국 정부 상징(태극)** 을 그립니다.
+ *    v1.2.10: 아이콘은 [AppIconStore] 에 기억해 두었다가 첫 프레임부터 그대로 그려, 켜거나 돌아올 때
+ *    글자·심볼 잔상이 번쩍였다가 아이콘으로 바뀌는 깜박임이 없습니다.
  *  - 검색어가 비어 있을 때는 결과를 그리지 않습니다(색인 현황·최근 검색 없음).
  *  - v1.2.5: 앱이 다시 앞으로 나올 때마다 검색어가 비고(keyboard 포함) 빈 검색창으로 시작합니다.
  *    결과 카드는 오른쪽으로 [SearchButtons.RESULT_END_INSET_DP]만큼 비워, 연락처의 전화·문자·카톡 버튼이
@@ -115,16 +119,25 @@ fun SearchRoute(
     var readyTick by remember { mutableIntStateOf(0) }
     var sheetKind by remember { mutableStateOf<String?>(null) }
 
-    // v1.2.9: 여울·솔이는 피클 앱 **원본 아이콘**을 색만 바꿔 그립니다. 아이콘을 가져올 패키지는
+    // v1.2.10: 여울·솔이는 피클 앱 **원본 아이콘**을 색만 바꿔 그립니다. 아이콘을 가져올 패키지는
     //  여울 버튼이 여는 앱과 같은 패키지이고, 설치 앱 조회가 무거우므로 배경에서 한 번만 찾습니다.
     //  피클 앱이 없는 환경(단위 테스트·미설치)에서는 null 로 남아 `ㅍ`·`ㄹ` 캐릭터로 그려집니다.
-    var picklePackage by remember { mutableStateOf<String?>(null) }
+    //  v1.2.10: 앱을 켜자마자(QuickSearchApp) 찾아 둔 값을 그대로 쓰고, 아직 찾는 중이면
+    //  [pickleKnown] = false 로 두어 그동안 `ㅍ`·`ㄹ` 잔상 대신 빈 자리만 그립니다.
+    var picklePackage by remember { mutableStateOf(AppIndexer.cachedPickleIconPackage()) }
+    var pickleKnown by remember { mutableStateOf(AppIndexer.isPickleIconPackageKnown()) }
     LaunchedEffect(Unit) {
-        picklePackage = withContext(Dispatchers.IO) { AppIndexer.pickleIconPackage(context) }
+        if (!pickleKnown) {
+            picklePackage = withContext(Dispatchers.IO) { AppIndexer.pickleIconPackage(context) }
+            pickleKnown = true
+        }
     }
 
     // v1.2.1: 설정에서 켜 둔 검색 버튼만 그립니다. 설정 화면에서 돌아오면 다시 읽습니다.
-    var settings by remember { mutableStateOf(AppSettings()) }
+    // v1.2.10: 앱 시작 때 미리 읽어 둔 설정([Prefs.cached])이 있으면 **첫 프레임부터** 그 값으로 그리고,
+    //  아직 없으면(콜드 스타트) null 로 두어 기본값 레일을 한 번 그렸다가 실제 설정으로 바뀌는
+    //  "아이콘이 자리를 옮기며 깜빡이는" 현상을 없앱니다.
+    var settings by remember { mutableStateOf(Prefs.cached()) }
 
     fun refreshIndexInfo() {
         scope.launch {
@@ -232,84 +245,12 @@ fun SearchRoute(
     }
 
     // v1.2.3: 설정에서 켠 고정 버튼(구글·지도·증권·쇼핑·여울·솔이)과 감지된 앱 버튼을 한 줄로 모읍니다.
-    fun buildRailSpecs(): List<SearchButtonSpec> {
-        val fixed = SearchButtons.active(
-            google = settings.googleBarEnabled,
-            map = settings.mapBarEnabled,
-            stock = settings.stockBarEnabled,
-            shop = settings.shopBarEnabled,
-            law = settings.lawBarEnabled,
-            pickle = settings.pickleBarEnabled,
-            secureFolder = settings.secureFolderBarEnabled
-        )
-        val ids = SearchButtons.order(
-            SearchButtons.rail(fixed, settings.searchApps.map { it.packageName }),
-            settings.buttonOrder
-        )
-        return ids.mapNotNull { id ->
-            // v1.2.4: 설정에서 넣은 빈 공간 — 아이콘 사이를 띄우는 자리입니다.
-            if (SearchButtons.isSpacer(id)) {
-                return@mapNotNull SearchButtonSpec(id, "빈 공간", TextSub, spacer = true)
-            }
-            when (id) {
-                // 구글은 앱 포인트 색(#D84315), 네이버 계열은 네이버 초록(#03C75A) — 배경 없이 선과 아이콘에만 색을 넣습니다.
-                // v1.2.8: 폰에 크롬이 있으면 크롬 아이콘을 그대로, 없으면 구글 G 심볼을 그립니다.
-                SearchButtons.GOOGLE -> SearchButtonSpec(
-                    id, "구글 검색", AccentColor, R.drawable.ic_google,
-                    appPackages = SearchButtons.iconPackages(id)
-                ) { Openers.googleSearch(context, query) }
-                SearchButtons.MAP -> SearchButtonSpec(
-                    id, "네이버 지도 검색", NaverGreen, R.drawable.ic_naver_map,
-                    appPackages = SearchButtons.iconPackages(id)
-                ) { Openers.naverMap(context, query) }
-                // 네이버 증권·쇼핑은 네이버 앱 안에서 열기 때문에, 전용 앱이 설치돼 있을 때만 그 아이콘을 씁니다.
-                SearchButtons.STOCK -> SearchButtonSpec(
-                    id, "네이버 증권 검색", NaverGreen, R.drawable.ic_naver_stock,
-                    appPackages = SearchButtons.iconPackages(id)
-                ) { Openers.naverStock(context, query) }
-                SearchButtons.SHOP -> SearchButtonSpec(
-                    id, "네이버 쇼핑 검색", NaverGreen, R.drawable.ic_naver_shop,
-                    appPackages = SearchButtons.iconPackages(id)
-                ) { Openers.naverShop(context, query) }
-                // v1.2.8: 국가법령정보 — 공식 앱이 있으면 그 아이콘, 없으면 인디고 저울 엠블럼.
-                SearchButtons.LAW -> SearchButtonSpec(
-                    id, "국가법령정보 검색", LawIndigo, R.drawable.ic_law,
-                    appPackages = SearchButtons.iconPackages(id)
-                ) { Openers.lawGoKr(context, query) }
-                // v1.2.8: 여울은 `ㅍ` 연분홍, 솔이는 `ㄹ` 하늘색 — 지정된 캐릭터로 그립니다.
-                // v1.2.9: 피클 앱 원본 아이콘을 불러와 색만 입혀 그리고, 미설치일 때만 `ㅍ`·`ㄹ` 로 돌아갑니다.
-                SearchButtons.PICKLE -> SearchButtonSpec(
-                    id, "여울(Pickle) 열기", YeoulPink,
-                    character = "ㅍ",
-                    appPackages = listOfNotNull(picklePackage),
-                    appIconTint = YeoulPink
-                ) { Openers.yeoul(context, query) }
-                SearchButtons.SECURE_FOLDER -> SearchButtonSpec(
-                    id, "솔이(보안폴더) 열기", SoliSky,
-                    character = "ㄹ",
-                    appPackages = listOfNotNull(picklePackage),
-                    appIconTint = SoliSky
-                ) { Openers.soli(context, query) }
-                else -> {
-                    val packageName = SearchButtons.packageOf(id) ?: return@mapNotNull null
-                    val app = settings.searchApps.firstOrNull { it.packageName == packageName }
-                        ?: return@mapNotNull null
-                    // v1.2.8: 설치 앱 버튼도 그 앱의 실제 아이콘을 그대로 쓰고, 읽지 못하면 첫 글자로 돌아갑니다.
-                    //  유튜브만 아이콘을 못 읽을 때를 위해 재생 심볼(#FF0000)을 준비해 둡니다.
-                    val youtube = packageName == SearchButtons.YOUTUBE_PACKAGE
-                    SearchButtonSpec(
-                        id,
-                        app.label + " 검색",
-                        if (youtube) Color(0xFFFF0000) else AppLinkBlue,
-                        if (youtube) R.drawable.ic_youtube else null,
-                        letter = SearchableAppScanner.initial(app.label),
-                        appPackages = SearchButtons.iconPackages(id)
-                    ) { Openers.openSearchApp(context, app, query) }
-                }
-            }
-        }
-    }
-    val railSpecs = buildRailSpecs()
+    // v1.2.10: 같은 규칙을 화면 밖(테스트)에서도 확인할 수 있게 파일 아래의 함수로 옮겼습니다.
+    //  설정을 아직 읽지 못했으면(null) 레일을 그리지 않습니다 — 기본값 레일이 잠깐 보였다가 실제
+    //  설정으로 다시 그려지면 버튼 수·순서·크기가 바뀌어 아이콘이 깜빡이기 때문입니다.
+    val railSpecs = settings?.let { loaded ->
+        buildRailSpecs(context, loaded, query, picklePackage, pickleKnown)
+    } ?: emptyList()
 
     Column(
         modifier = Modifier
@@ -444,10 +385,13 @@ internal fun SearchButtonRail(
     }
 }
 
-/** 버튼 하나를 그립니다. 설치된 앱 아이콘은 패키지별로 기억(remember)해 다시 그릴 때 재사용합니다. */
+/**
+ * 버튼 하나를 그립니다. 아이콘은 [AppIconStore] 가 기억한 것을 첫 프레임부터 그대로 쓰고,
+ * 아직 읽지 않은 앱만 백그라운드에서 읽습니다(v1.2.10: 켤 때 잔상 깜빡임 제거).
+ */
 @Composable
 private fun RailspecButton(spec: SearchButtonSpec, fit: RailFit.Fit) {
-    val appIcon = rememberAppIcon(spec.appPackages)
+    val icon = rememberRailIcon(spec.appPackages)
     RailButton(
         label = spec.label,
         color = spec.color,
@@ -456,8 +400,11 @@ private fun RailspecButton(spec: SearchButtonSpec, fit: RailFit.Fit) {
         iconRes = spec.iconRes,
         letter = spec.letter,
         character = spec.character,
-        appIcon = appIcon,
-        appIconTint = if (appIcon != null) spec.appIconTint else null
+        appIcon = icon.bitmap,
+        appIconTint = if (icon.bitmap != null) spec.appIconTint else null,
+        iconTint = spec.iconTint,
+        fullBleed = spec.fullBleed,
+        pending = spec.iconPending || icon.pending
     )
 }
 
@@ -474,6 +421,12 @@ internal class SearchButtonSpec(
     val appPackages: List<String> = emptyList(),
     /** v1.2.9: 아이콘에 색만 입힐 때 쓸 색(여울 연분홍 · 솔이 하늘색). null이면 원본 색 그대로. */
     val appIconTint: Color? = null,
+    /** v1.2.10: [iconRes] 벡터에 입힐 색. 기본은 버튼 색([color])이고 `Color.Unspecified` 면 벡터 색 그대로 그립니다. */
+    val iconTint: Color = color,
+    /** v1.2.10: 외곽선 없이 아이콘을 버튼 원형 가득 채웁니다(대한민국 정부 상징처럼 그 자체가 원형인 아이콘). */
+    val fullBleed: Boolean = false,
+    /** v1.2.10: 아이콘 패키지를 아직 찾는 중인가(여울·솔이). true 인 동안에는 글자 대신 빈 자리만 그립니다. */
+    val iconPending: Boolean = false,
     /** v1.2.4: 버튼 대신 빈 공간을 그리는 자리. */
     val spacer: Boolean = false,
     val onClick: () -> Unit = {}
@@ -633,3 +586,101 @@ private fun canDial(hit: Hit): Boolean = supportsPhoneActions(hit.kind) && hit.r
 
 /** 카톡 버튼은 연락처 항목에만 달립니다(통화기록·문자는 번호만 있어 친구를 특정할 수 없음). */
 private fun supportsKakao(kind: String): Boolean = kind == Kind.CONTACT
+
+/**
+ * v1.2.10: 검색창 위 **세로 버튼 줄**에 그릴 버튼 목록을 만듭니다.
+ *
+ * v1.2.9까지는 `SearchRoute` 안의 지역 함수였는데, 국가법령정보 버튼이 **항상 대한민국 정부 상징**을
+ * 쓰는지 같은 규칙을 화면을 띄우지 않고도(단위 테스트로) 확인할 수 있게 파일 수준 함수로 옮겼습니다.
+ *
+ *  - 설정에서 켠 고정 버튼([SearchButtons.active])에 감지된 앱 버튼을 붙이고, 저장한 순서를 입힙니다.
+ *  - 국가법령정보는 설치 앱 아이콘을 쓰지 않고 [R.drawable.ic_gov_kr] 태극 상징을 그립니다(v1.2.10).
+ *  - 여울·솔이는 피클 앱 원본 아이콘에 색만 입혀 그리고, 미설치·미확인일 때는 `ㅍ`·`ㄹ`(확인 중이면 빈 자리)입니다.
+ */
+internal fun buildRailSpecs(
+    context: Context,
+    settings: AppSettings,
+    query: String,
+    picklePackage: String?,
+    pickleKnown: Boolean
+): List<SearchButtonSpec> {
+    val fixed = SearchButtons.active(
+        google = settings.googleBarEnabled,
+        map = settings.mapBarEnabled,
+        stock = settings.stockBarEnabled,
+        shop = settings.shopBarEnabled,
+        law = settings.lawBarEnabled,
+        pickle = settings.pickleBarEnabled,
+        secureFolder = settings.secureFolderBarEnabled
+    )
+    val ids = SearchButtons.order(
+        SearchButtons.rail(fixed, settings.searchApps.map { it.packageName }),
+        settings.buttonOrder
+    )
+    return ids.mapNotNull { id ->
+        // v1.2.4: 설정에서 넣은 빈 공간 — 아이콘 사이를 띄우는 자리입니다.
+        if (SearchButtons.isSpacer(id)) {
+            return@mapNotNull SearchButtonSpec(id, "빈 공간", TextSub, spacer = true)
+        }
+        when (id) {
+            // 구글은 앱 포인트 색(#D84315), 네이버 계열은 네이버 초록(#03C75A) — 배경 없이 선과 아이콘에만 색을 넣습니다.
+            // v1.2.8: 폰에 크롬이 있으면 크롬 아이콘을 그대로, 없으면 구글 G 심볼을 그립니다.
+            SearchButtons.GOOGLE -> SearchButtonSpec(
+                id, "구글 검색", AccentColor, R.drawable.ic_google,
+                appPackages = SearchButtons.iconPackages(id)
+            ) { Openers.googleSearch(context, query) }
+            SearchButtons.MAP -> SearchButtonSpec(
+                id, "네이버 지도 검색", NaverGreen, R.drawable.ic_naver_map,
+                appPackages = SearchButtons.iconPackages(id)
+            ) { Openers.naverMap(context, query) }
+            // 네이버 증권·쇼핑은 네이버 앱 안에서 열기 때문에, 전용 앱이 설치돼 있을 때만 그 아이콘을 씁니다.
+            SearchButtons.STOCK -> SearchButtonSpec(
+                id, "네이버 증권 검색", NaverGreen, R.drawable.ic_naver_stock,
+                appPackages = SearchButtons.iconPackages(id)
+            ) { Openers.naverStock(context, query) }
+            SearchButtons.SHOP -> SearchButtonSpec(
+                id, "네이버 쇼핑 검색", NaverGreen, R.drawable.ic_naver_shop,
+                appPackages = SearchButtons.iconPackages(id)
+            ) { Openers.naverShop(context, query) }
+            // v1.2.10: 국가법령정보 — 공식 앱이 설치돼 있어도 그 앱 아이콘을 쓰지 않고, 언제나
+            //  **대한민국 정부 상징(태극)** 을 버튼 원형 가득 그립니다(색은 벡터에 든 빨강·파랑 그대로).
+            SearchButtons.LAW -> SearchButtonSpec(
+                id, "국가법령정보 검색", LawIndigo, R.drawable.ic_gov_kr,
+                iconTint = Color.Unspecified,
+                fullBleed = true
+            ) { Openers.lawGoKr(context, query) }
+            // v1.2.8: 여울은 `ㅍ` 연분홍, 솔이는 `ㄹ` 하늘색 — 지정된 캐릭터로 그립니다.
+            // v1.2.9: 피클 앱 원본 아이콘을 불러와 색만 입혀 그리고, 미설치일 때만 `ㅍ`·`ㄹ` 로 돌아갑니다.
+            SearchButtons.PICKLE -> SearchButtonSpec(
+                id, "여울(Pickle) 열기", YeoulPink,
+                character = "ㅍ",
+                appPackages = listOfNotNull(picklePackage),
+                appIconTint = YeoulPink,
+                iconPending = !pickleKnown
+            ) { Openers.yeoul(context, query) }
+            SearchButtons.SECURE_FOLDER -> SearchButtonSpec(
+                id, "솔이(보안폴더) 열기", SoliSky,
+                character = "ㄹ",
+                appPackages = listOfNotNull(picklePackage),
+                appIconTint = SoliSky,
+                iconPending = !pickleKnown
+            ) { Openers.soli(context, query) }
+            else -> {
+                val packageName = SearchButtons.packageOf(id) ?: return@mapNotNull null
+                val app = settings.searchApps.firstOrNull { it.packageName == packageName }
+                    ?: return@mapNotNull null
+                // v1.2.8: 설치 앱 버튼도 그 앱의 실제 아이콘을 그대로 쓰고, 읽지 못하면 첫 글자로 돌아갑니다.
+                //  유튜브만 아이콘을 못 읽을 때를 위해 재생 심볼(#FF0000)을 준비해 둡니다.
+                val youtube = packageName == SearchButtons.YOUTUBE_PACKAGE
+                SearchButtonSpec(
+                    id,
+                    app.label + " 검색",
+                    if (youtube) Color(0xFFFF0000) else AppLinkBlue,
+                    if (youtube) R.drawable.ic_youtube else null,
+                    letter = SearchableAppScanner.initial(app.label),
+                    appPackages = SearchButtons.iconPackages(id)
+                ) { Openers.openSearchApp(context, app, query) }
+            }
+        }
+    }
+}

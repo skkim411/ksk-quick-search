@@ -25,7 +25,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,7 +40,6 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -48,7 +51,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.graphics.drawable.toBitmap
 import com.ksk.quicksearch.R
 import com.ksk.quicksearch.core.Formatters
 import com.ksk.quicksearch.core.Kind
@@ -59,6 +61,8 @@ import com.ksk.quicksearch.ui.theme.ChipColor
 import com.ksk.quicksearch.ui.theme.KakaoColor
 import com.ksk.quicksearch.ui.theme.TextMain
 import com.ksk.quicksearch.ui.theme.TextSub
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * v1.2.8: 검색창 위 세로 아이콘 줄에 쓰는 **원형 버튼**.
@@ -73,6 +77,12 @@ import com.ksk.quicksearch.ui.theme.TextSub
  * @param letter 아이콘 대신 그릴 글자(감지된 앱의 첫 글자 등).
  * @param character 여울 `ㅍ` · 솔이 `ㄹ` 처럼 **자음 캐릭터**로 그릴 글자. 조금 크게, 둥근 테두리와 함께 그립니다.
  * @param appIconTint v1.2.9: [appIcon]에 **색만 입히는** 값(피클 원본 아이콘용). null이면 아이콘을 그대로 그립니다.
+ * @param iconTint v1.2.10: [iconRes] 벡터 아이콘에 입힐 색. 기본은 버튼 색([color])이고,
+ *   `Color.Unspecified` 를 주면 벡터에 들어 있는 색 그대로(태극의 빨강·파랑) 그립니다.
+ * @param fullBleed v1.2.10: 참이면 외곽선 없이 [iconRes]를 **버튼 원형 가득** 채워 그립니다(정부 상징처럼
+ *   그 자체가 원형인 아이콘용).
+ * @param pending v1.2.10: 아이콘을 아직 읽는 중이라는 뜻. 이때는 글자·심볼 폴백을 그리지 않고
+ *   **빈 자리만** 두어, 켤 때 잉크(글자·심볼)가 번쩍였다가 아이콘으로 바뀌는 잔상이 생기지 않게 합니다.
  */
 @Composable
 fun RailButton(
@@ -84,8 +94,27 @@ fun RailButton(
     letter: String? = null,
     character: String? = null,
     appIcon: ImageBitmap? = null,
-    appIconTint: Color? = null
+    appIconTint: Color? = null,
+    iconTint: Color = color,
+    fullBleed: Boolean = false,
+    pending: Boolean = false
 ) {
+    // v1.2.10: 아이콘을 읽는 중 — 폴백 글자/심볼을 그리지 않고 자리만 잡아 둡니다(잔상 없음).
+    if (pending && appIcon == null) {
+        Box(
+            modifier = Modifier
+                .size(sizeDp.dp)
+                .clip(CircleShape)
+                .border(
+                    width = (sizeDp / 34f * 1.5f).coerceAtLeast(1f).dp,
+                    color = color.copy(alpha = 0.28f),
+                    shape = CircleShape
+                )
+                .clickable(onClickLabel = label) { onClick() }
+        )
+        return
+    }
+
     if (appIcon != null) {
         Image(
             bitmap = appIcon,
@@ -102,6 +131,21 @@ fun RailButton(
     }
 
     val stroke = (sizeDp / 34f * 1.5f).coerceAtLeast(1f)
+
+    // v1.2.10: 정부 상징처럼 그 자체가 원형인 아이콘 — 외곽선 없이 버튼을 가득 채웁니다.
+    if (fullBleed && iconRes != null) {
+        Image(
+            painter = painterResource(id = iconRes),
+            contentDescription = label,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .size(sizeDp.dp)
+                .clip(CircleShape)
+                .clickable(onClickLabel = label) { onClick() }
+        )
+        return
+    }
+
     Box(
         modifier = Modifier
             .size(sizeDp.dp)
@@ -115,7 +159,7 @@ fun RailButton(
             iconRes != null -> Icon(
                 painter = painterResource(id = iconRes),
                 contentDescription = label,
-                tint = color,
+                tint = iconTint,
                 modifier = Modifier.size((sizeDp * 18f / 34f).dp)
             )
             !letter.isNullOrBlank() -> Text(
@@ -177,24 +221,32 @@ private fun CharacterMark(letter: String, color: Color, sizeDp: Float) {
 }
 
 /**
- * v1.2.8: 버튼 안쪽에 쓸 **설치된 앱의 실제 아이콘**. 앞에서부터 시도해 처음 읽힌 것을 씁니다.
- * 단위 테스트·미설치 환경에서는 null 이 되어 기존 원형 라인 심볼로 그려집니다.
+ * v1.2.10: 버튼 안쪽에 쓸 **설치된 앱의 실제 아이콘** 상태.
+ *
+ * v1.2.9까지는 화면을 그리는 중(메인 스레드)에 `PackageManager.getApplicationIcon` 을 그때그때 불렀고,
+ * 화면이 다시 만들어질 때마다 같은 아이콘을 또 읽어 켤 때마다 잔상이 깜빡였습니다. 이제는
+ *
+ *  - [AppIconStore] 에 이미 있는 아이콘은 **첫 프레임부터** 그대로 돌려주고(재로딩 없음),
+ *  - 아직 없는 패키지만 백그라운드에서 한 번 읽어 캐시에 넣고,
+ *  - 읽는 동안에는 [RailIconState.pending] 으로 알려 폴백 글자·심볼 대신 빈 자리만 그리게 합니다.
  */
 @Composable
-fun rememberAppIcon(packages: List<String>): ImageBitmap? {
-    if (packages.isEmpty()) return null
+fun rememberRailIcon(packages: List<String>): RailIconState {
+    if (packages.isEmpty()) return RailIconState.NONE
     val context = LocalContext.current
-    val key = packages.joinToString("|")
-    return remember(key) {
-        var found: ImageBitmap? = null
-        for (pkg in packages) {
-            found = runCatching {
-                context.packageManager.getApplicationIcon(pkg).toBitmap(144, 144).asImageBitmap()
-            }.getOrNull()
-            if (found != null) break
+    val key = packages.joinToString("|") { it.trim() }
+    var state by remember(key) { mutableStateOf(AppIconStore.resolve(packages)) }
+    LaunchedEffect(key) {
+        if (!state.pending) return@LaunchedEffect
+        val loaded = withContext(Dispatchers.IO) { AppIconStore.load(context, packages) }
+        state = if (loaded != null) {
+            RailIconState(loaded, pending = false)
+        } else {
+            // 읽어 보니 아이콘이 없음(미설치 등) — 이제 글자·심볼 폴백을 그립니다.
+            AppIconStore.resolve(packages)
         }
-        found
     }
+    return state
 }
 
 /**
@@ -221,17 +273,6 @@ fun appIconColorFilter(tint: Color): ColorFilter {
         0f, 0f, 0f, 1f, 0f
     )
     return ColorFilter.colorMatrix(ColorMatrix(matrix))
-}
-
-/**
- * v1.2.9: 피클 앱 **원본 아이콘**. [packageName]이 없거나(미설치) 읽지 못하면 null 이 되어
- * 호출한 쪽이 기존 `ㅍ`·`ㄹ` 캐릭터로 그립니다.
- */
-@Composable
-fun rememberPickleAppIcon(packageName: String?): ImageBitmap? {
-    val name = packageName?.trim().orEmpty()
-    if (name.isEmpty()) return null
-    return rememberAppIcon(listOf(name))
 }
 
 @Composable

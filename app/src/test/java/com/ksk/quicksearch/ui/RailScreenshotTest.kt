@@ -184,6 +184,49 @@ class RailScreenshotTest {
     }
 
     /**
+     * v1.2.10: 실제 기본 레일(구글·지도·증권·쇼핑·법령·여울·솔이)을 36dp 로 그려,
+     * 국가법령정보 버튼 자리에 **대한민국 정부 상징(태극)** 이 또렷하게 보이는지 확인합니다.
+     */
+    @Test
+    fun `기본 레일 36dp 에서 국가법령정보는 태극으로 그려진다`() {
+        AppIconStore.clear()
+        // 설치 앱 아이콘이 없는 환경(테스트)을 확정해, 버튼이 빈 자리(pending)로 남지 않게 합니다.
+        com.ksk.quicksearch.core.SearchButtons.ALL
+            .flatMap { com.ksk.quicksearch.core.SearchButtons.iconPackages(it) }
+            .forEach { AppIconStore.putMissing(it) }
+        val specs = buildRailSpecs(
+            context = composeRule.activity,
+            settings = com.ksk.quicksearch.core.AppSettings(),
+            query = "",
+            picklePackage = null,
+            pickleKnown = true
+        )
+        val fit = RailFit.fit(count = specs.size, maxHeightDp = 360f)
+        composeRule.setContent {
+            KskTheme {
+                Box(
+                    modifier = Modifier
+                        .size(120.dp, 360.dp)
+                        .background(Color(bg))
+                ) {
+                    SearchButtonRail(
+                        specs = specs,
+                        fit = fit,
+                        modifier = Modifier.align(Alignment.BottomEnd)
+                    )
+                }
+            }
+        }
+        val bitmap = capture("v1210_rail_gov")
+        assertTrue("태극 빨강(#CD2E3A)이 보이지 않습니다", hasNear(bitmap, 0xFFCD2E3A.toInt(), 18))
+        assertTrue("태극 파랑(#0047A0)이 보이지 않습니다", hasNear(bitmap, 0xFF0047A0.toInt(), 18))
+        assertTrue("흰 바탕 원이 보이지 않습니다", hasNear(bitmap, 0xFFFFFFFF.toInt(), 6))
+        val rows = drawnRows(bitmap) ?: error("아무것도 그려지지 않았습니다")
+        val drawnDp = (rows.last - rows.first + 1) / pxPerDp
+        assertTrue("레일 높이가 ${drawnDp}dp 입니다(계산값 ${fit.heightDp}dp)", abs(drawnDp - fit.heightDp) <= 3f)
+    }
+
+    /**
      * v1.2.9: 피클 앱 원본 아이콘을 흉내 낸 그림.
      * 초록 바탕(브랜드 색) + 흰 그림 + 어두운 눈 — 색이 있는 아이콘도 지정 색 계열로 바뀌는지 보기 위해.
      */
