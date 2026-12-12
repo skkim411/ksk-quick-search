@@ -57,24 +57,29 @@ class RailSpecsTest {
     }
 
     @Test
-    fun `솔이는 내장한 캐릭터 아이콘을 그대로 쓴다`() {
-        val soli = spec(specs(), SearchButtons.SECURE_FOLDER)
-        assertEquals("노션에서 받은 솔이 아이콘", R.drawable.ic_pickle_sol, soli.iconRes)
-        assertTrue("원형 아이콘을 버튼 가득 그려야 합니다", soli.fullBleed)
-        assertEquals("색을 입히지 않고 원본 그대로", Color.Unspecified, soli.iconTint)
-        assertTrue("폰의 피클 앱 아이콘을 읽지 않습니다", soli.appPackages.isEmpty())
-        assertFalse("아이콘을 기다리지 않습니다(첫 프레임부터 그림)", soli.iconPending)
-        assertEquals("솔이 포인트 색은 그대로 둡니다", com.ksk.quicksearch.ui.theme.SoliSky, soli.color)
+    fun `구글 할 일은 솔이 자리에 들어가고 다른 버튼과 아이콘이 다르다`() {
+        val task = spec(specs(), SearchButtons.GOOGLE_TASKS)
+        assertEquals("구글 할 일 벡터를 써야 합니다", R.drawable.ic_google_tasks, task.iconRes)
+        assertTrue("설치 앱 아이콘을 읽지 않습니다", task.appPackages.isEmpty())
+        assertEquals("구글 할 일 파랑", com.ksk.quicksearch.ui.theme.GoogleTasksBlue, task.color)
+        assertEquals("버튼 색을 그대로 입힙니다", task.color, task.iconTint)
+        assertFalse("외곽선 없는 가득 채우기가 아닙니다(다른 버튼과 같은 원형 라인)", task.fullBleed)
+        assertEquals("버튼 설명", "구글 할 일에 등록", task.label)
+        // 누르면 검색어가 그대로 넘어갑니다(화면은 그 문구를 백그라운드로 보냅니다).
+        var sent: String? = null
+        val pushed = buildRailSpecs(context, AppSettings(), "수도요금 납부") { sent = it }
+        pushed.first { it.id == SearchButtons.GOOGLE_TASKS }.onClick()
+        assertEquals("수도요금 납부", sent)
     }
 
     @Test
-    fun `여울·솔이 아이콘은 서로 다르고 다른 버튼과 겹치지 않는다`() {
+    fun `여울과 구글 할 일 아이콘은 서로 다르고 다른 버튼과 겹치지 않는다`() {
         val all = specs()
         val yeoul = spec(all, SearchButtons.PICKLE).iconRes
-        val soli = spec(all, SearchButtons.SECURE_FOLDER).iconRes
-        assertTrue("여울·솔이 아이콘이 서로 달라야 합니다", yeoul != soli)
-        val sameAsAvatars = all.filter { it.iconRes == yeoul || it.iconRes == soli }
-        assertEquals("캐릭터 아이콘을 쓰는 버튼은 여울·솔이 둘뿐입니다", 2, sameAsAvatars.size)
+        val task = spec(all, SearchButtons.GOOGLE_TASKS).iconRes
+        assertTrue("여울·구글 할 일 아이콘이 서로 달라야 합니다", yeoul != task)
+        val same = all.filter { it.iconRes == yeoul || it.iconRes == task }
+        assertEquals("이 두 아이콘을 쓰는 버튼만 둘입니다", 2, same.size)
     }
 
     @Test
@@ -83,7 +88,7 @@ class RailSpecsTest {
         assertEquals(
             listOf(
                 SearchButtons.GOOGLE, SearchButtons.MAP, SearchButtons.STOCK, SearchButtons.SHOP,
-                SearchButtons.LAW, SearchButtons.PICKLE, SearchButtons.SECURE_FOLDER
+                SearchButtons.LAW, SearchButtons.PICKLE, SearchButtons.GOOGLE_TASKS
             ),
             ids
         )
@@ -107,10 +112,10 @@ class RailSpecsTest {
     }
 
     @Test
-    fun `여울·솔이를 끄면 레일에서 빠진다`() {
-        val ids = specs(AppSettings(pickleBarEnabled = false, secureFolderBarEnabled = false)).map { it.id }
+    fun `여울·구글 할 일을 끄면 레일에서 빠진다`() {
+        val ids = specs(AppSettings(pickleBarEnabled = false, googleTasksBarEnabled = false)).map { it.id }
         assertFalse(ids.contains(SearchButtons.PICKLE))
-        assertFalse(ids.contains(SearchButtons.SECURE_FOLDER))
+        assertFalse(ids.contains(SearchButtons.GOOGLE_TASKS))
     }
 
     @Test

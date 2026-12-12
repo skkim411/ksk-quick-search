@@ -1,6 +1,7 @@
 package com.ksk.quicksearch.ui
 
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.ksk.quicksearch.R
 import com.ksk.quicksearch.core.AppSettings
 import com.ksk.quicksearch.core.Formatters
+import com.ksk.quicksearch.core.GoogleTasks
 import com.ksk.quicksearch.core.ImeHold
 import com.ksk.quicksearch.core.Kind
 import com.ksk.quicksearch.core.Openers
@@ -65,14 +67,15 @@ import com.ksk.quicksearch.data.HitSort
 import com.ksk.quicksearch.data.SearchDatabase
 import com.ksk.quicksearch.search.SearchEngine
 import com.ksk.quicksearch.search.SearchOutcome
+import com.ksk.quicksearch.net.GoogleTasksClient
 import com.ksk.quicksearch.sync.SyncEngine
 import com.ksk.quicksearch.ui.theme.AccentColor
 import com.ksk.quicksearch.ui.theme.AppLinkBlue
 import com.ksk.quicksearch.ui.theme.BgColor
 import com.ksk.quicksearch.ui.theme.CardColor
+import com.ksk.quicksearch.ui.theme.GoogleTasksBlue
 import com.ksk.quicksearch.ui.theme.LawIndigo
 import com.ksk.quicksearch.ui.theme.NaverGreen
-import com.ksk.quicksearch.ui.theme.SoliSky
 import com.ksk.quicksearch.ui.theme.TextMain
 import com.ksk.quicksearch.ui.theme.TextSub
 import com.ksk.quicksearch.ui.theme.YeoulPink
@@ -81,6 +84,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+
+/** 토스트 한 줄. 화면·설정 어디서든 같은 방식으로 띄웁니다. */
+internal fun toastMessage(context: Context, message: String) {
+    Toast.makeText(context.applicationContext, message, Toast.LENGTH_SHORT).show()
+}
 
 /**
  * 검색 화면.
@@ -161,6 +169,8 @@ fun SearchRoute(
     var totalIndexed by remember { mutableIntStateOf(0) }
     var readyTick by remember { mutableIntStateOf(0) }
     var sheetKind by remember { mutableStateOf<String?>(null) }
+    // v1.2.23: 구글 할 일로 보내는 중인지(같은 문구가 여러 번 등록되지 않게).
+    var taskBusy by remember { mutableStateOf(false) }
 
     // v1.2.12: 앱으로 다시 들어온 프레임에 **그리기 전에** 검색어·결과를 비웁니다.
     //  (LaunchedEffect 는 첫 프레임 뒤에 돌아 이전 화면이 잠깐 보였습니다.)
@@ -257,6 +267,48 @@ fun SearchRoute(
         Openers.kakao(context, hit.title, hit.ref, hit.extra)
     }
 
+    /**
+     * v1.2.23(성국님 "1번 방법으로 솔이를 빼고 그 자리에 넣어줘"): 검색어를 **구글 할 일**에 등록합니다.
+     *
+     * 창을 바꾸지 않고 여울이 배포한 GAS 웹앱에 백그라운드 HTTP POST 한 번을 보내고, 결과만 토스트로 알립니다.
+     *  - 검색어가 비어 있으면 다른 버튼과 같이 "검색어가 없습니다".
+     *  - 설정에 웹앱 주소가 없으면 등록하지 않고 설정 안내만 띄웁니다(창을 빼앗지 않음).
+     *  - 성공하면 등록한 문구를 검색창에서 비우고 키보드를 그대로 둡니다(다음 검색을 바로 이어갈 수 있게).
+     */
+    fun addGoogleTask(raw: String) {
+        val title = raw.trim()
+        if (title.isEmpty()) {
+            toastMessage(context, GoogleTasks.NO_QUERY)
+            return
+        }
+        val loaded = settings
+        if (GoogleTasks.normalizeUrl(loaded?.googleTasksUrl.orEmpty()).isEmpty()) {
+            toastMessage(context, GoogleTasks.NO_URL)
+            return
+        }
+        if (taskBusy) {
+            toastMessage(context, GoogleTasks.BUSY)
+            return
+        }
+        val endpoint = loaded?.googleTasksUrl.orEmpty()
+        val token = loaded?.googleTasksToken.orEmpty()
+        taskBusy = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                GoogleTasksClient.addTask(endpoint, token, title)
+            }
+            taskBusy = false
+            if (result.ok) {
+                query = ""
+                outcome = null
+                onShowKeyboard()
+                toastMessage(context, result.message.ifEmpty { GoogleTasks.SUCCESS })
+            } else {
+                toastMessage(context, GoogleTasks.failureToast(result.message))
+            }
+        }
+    }
+
     LaunchedEffect(resumeTick) {
         // 설정을 바꾸고 돌아왔을 때 버튼 바가 바로 따라 바뀌도록 매번 읽습니다.
         settings = Prefs.settings(context)
@@ -324,7 +376,7 @@ fun SearchRoute(
     //  설정을 아직 읽지 못했으면(null) 레일을 그리지 않습니다 — 기본값 레일이 잠깐 보였다가 실제
     //  설정으로 다시 그려지면 버튼 수·순서·크기가 바뀌어 아이콘이 깜빡이기 때문입니다.
     val railSpecs = settings?.let { loaded ->
-        buildRailSpecs(context, loaded, query)
+        buildRailSpecs(context, loaded, query) { addGoogleTask(it) }
     } ?: emptyList()
 
     // v1.2.17: 저장한 절대 위치가 지금 버튼 구성·화면 높이에 그대로 쓸 수 있는 값인지 확인합니다.
@@ -923,11 +975,14 @@ internal fun rememberSearchImeHolding(savedImePx: Int, resetTick: Int): MutableS
  *  - 국가법령정보는 설치 앱 아이콘을 쓰지 않고 [R.drawable.ic_gov_kr] 태극 상징을 그립니다(v1.2.10).
  *  - 여울·솔이는 v1.2.14부터 **앱에 내장한 캐릭터 아이콘**([SearchButtons.builtInIcon])을 씁니다.
  *    폰의 피클 앱을 읽지 않으므로 설치 여부·스쿼클 마스크·색 변환과 무관하게 첫 프레임부터 같은 그림입니다.
+ *  - v1.2.23: 솔이 자리에 **구글 할 일** 버튼이 들어갑니다. 누르면 [onGoogleTask] 로 검색어를 넘깁니다.
+ *    (화면은 그 문구를 백그라운드 POST 로 보내고 결과 토스트만 띄웁니다 — [com.ksk.quicksearch.net.GoogleTasksClient])
  */
 internal fun buildRailSpecs(
     context: Context,
     settings: AppSettings,
-    query: String
+    query: String,
+    onGoogleTask: (String) -> Unit = {}
 ): List<SearchButtonSpec> {
     val fixed = SearchButtons.active(
         google = settings.googleBarEnabled,
@@ -936,7 +991,7 @@ internal fun buildRailSpecs(
         shop = settings.shopBarEnabled,
         law = settings.lawBarEnabled,
         pickle = settings.pickleBarEnabled,
-        secureFolder = settings.secureFolderBarEnabled
+        googleTasks = settings.googleTasksBarEnabled
     )
     val ids = SearchButtons.order(
         SearchButtons.rail(fixed, settings.searchApps.map { it.packageName }),
@@ -983,12 +1038,11 @@ internal fun buildRailSpecs(
                 iconTint = Color.Unspecified,
                 fullBleed = true
             ) { Openers.yeoul(context, query) }
-            SearchButtons.SECURE_FOLDER -> SearchButtonSpec(
-                id, "솔이(보안폴더) 열기", SoliSky,
-                SearchButtons.builtInIcon(id),
-                iconTint = Color.Unspecified,
-                fullBleed = true
-            ) { Openers.soli(context, query) }
+            // v1.2.23: v1.2.22까지의 솔이(보안폴더) 자리에 들어온 구글 할 일 — 검색어를 Google Tasks 에 등록합니다.
+            //  창 전환 없이 백그라운드 POST 한 번이라 결과 토스트만 뜨고 화면은 그대로입니다.
+            SearchButtons.GOOGLE_TASKS -> SearchButtonSpec(
+                id, "구글 할 일에 등록", GoogleTasksBlue, R.drawable.ic_google_tasks
+            ) { onGoogleTask(query) }
             else -> {
                 val packageName = SearchButtons.packageOf(id) ?: return@mapNotNull null
                 val app = settings.searchApps.firstOrNull { it.packageName == packageName }

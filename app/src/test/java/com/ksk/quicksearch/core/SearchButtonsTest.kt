@@ -30,38 +30,38 @@ class SearchButtonsTest {
     }
 
     @Test
-    fun `여울과 솔이 버튼은 쇼핑 뒤에 붙는다`() {
+    fun `여울과 구글 할 일 버튼은 쇼핑 뒤에 붙는다`() {
         assertEquals(
             listOf(
                 SearchButtons.GOOGLE, SearchButtons.MAP, SearchButtons.STOCK, SearchButtons.SHOP,
-                SearchButtons.PICKLE, SearchButtons.SECURE_FOLDER
+                SearchButtons.PICKLE, SearchButtons.GOOGLE_TASKS
             ),
             SearchButtons.active(
                 google = true, map = true, stock = true, shop = true,
-                pickle = true, secureFolder = true
+                pickle = true, googleTasks = true
             )
         )
         assertEquals(
             listOf(SearchButtons.PICKLE),
             SearchButtons.active(
                 google = false, map = false, stock = false, shop = false,
-                pickle = true, secureFolder = false
+                pickle = true, googleTasks = false
             )
         )
-        // 기본값(옛 호출)은 여울·솔이를 그리지 않습니다.
+        // 기본값(옛 호출)은 여울·구글 할 일을 그리지 않습니다.
         assertEquals(4, SearchButtons.active(true, true, true, true).size)
     }
 
     @Test
     fun `고정 버튼 뒤에 감지된 앱 버튼이 켠 순서대로 붙는다`() {
-        val fixed = SearchButtons.active(true, true, true, true, pickle = true, secureFolder = true)
+        val fixed = SearchButtons.active(true, true, true, true, pickle = true, googleTasks = true)
         val rail = SearchButtons.rail(
             fixed,
             listOf("com.google.android.youtube", "com.coupang.mobile")
         )
         assertEquals(8, rail.size)
         assertEquals(SearchButtons.PICKLE, rail[4])
-        assertEquals(SearchButtons.SECURE_FOLDER, rail[5])
+        assertEquals(SearchButtons.GOOGLE_TASKS, rail[5])
         assertEquals("app:com.google.android.youtube", rail[6])
         assertEquals("com.coupang.mobile", SearchButtons.packageOf(rail[7]))
         assertNull(SearchButtons.packageOf(SearchButtons.GOOGLE))
@@ -111,11 +111,11 @@ class SearchButtonsTest {
         assertEquals(
             listOf(
                 SearchButtons.GOOGLE, SearchButtons.MAP, SearchButtons.STOCK, SearchButtons.SHOP,
-                SearchButtons.LAW, SearchButtons.PICKLE, SearchButtons.SECURE_FOLDER
+                SearchButtons.LAW, SearchButtons.PICKLE, SearchButtons.GOOGLE_TASKS
             ),
             SearchButtons.active(
                 google = true, map = true, stock = true, shop = true,
-                law = true, pickle = true, secureFolder = true
+                law = true, pickle = true, googleTasks = true
             )
         )
         assertEquals("law_go_kr", SearchButtons.LAW)
@@ -131,11 +131,11 @@ class SearchButtonsTest {
             listOf("com.google.android.youtube")
         )
         val saved = listOf(
-            SearchButtons.PICKLE, SearchButtons.SECURE_FOLDER, SearchButtons.GOOGLE
+            SearchButtons.PICKLE, SearchButtons.GOOGLE_TASKS, SearchButtons.GOOGLE
         )
         assertEquals(
             listOf(
-                SearchButtons.PICKLE, SearchButtons.SECURE_FOLDER, SearchButtons.GOOGLE,
+                SearchButtons.PICKLE, SearchButtons.GOOGLE_TASKS, SearchButtons.GOOGLE,
                 SearchButtons.MAP, SearchButtons.STOCK, SearchButtons.SHOP, SearchButtons.LAW,
                 "app:com.google.android.youtube"
             ),
@@ -154,12 +154,38 @@ class SearchButtonsTest {
             SearchButtons.STOCK, SearchButtons.GOOGLE, "app:com.gone.app", SearchButtons.MAP
         )
         assertEquals(
-            listOf(SearchButtons.GOOGLE, SearchButtons.MAP, SearchButtons.SHOP, SearchButtons.LAW, SearchButtons.PICKLE, SearchButtons.SECURE_FOLDER),
+            listOf(SearchButtons.GOOGLE, SearchButtons.MAP, SearchButtons.SHOP, SearchButtons.LAW, SearchButtons.PICKLE, SearchButtons.GOOGLE_TASKS),
             SearchButtons.order(ids, saved)
         )
         // 켜진 버튼이 하나도 없으면 빈 공간만 있어도 아무것도 그리지 않습니다.
         val spacer = SearchButtons.newSpacerId(emptyList(), 7L)
         assertTrue(SearchButtons.order(emptyList(), listOf(spacer)).isEmpty())
+    }
+
+    @Test
+    fun `저장된 옛 솔이 자리는 구글 할 일 자리로 옮겨진다`() {
+        // v1.2.23: v1.2.22까지는 `securefolder` 가 저장 순서에 남아 있었습니다. 그 자리에 그대로 구글 할 일을 둡니다.
+        val ids = SearchButtons.rail(
+            SearchButtons.active(true, true, true, true, law = true, pickle = true, googleTasks = true),
+            emptyList()
+        )
+        val saved = listOf(
+            SearchButtons.GOOGLE, SearchButtons.LEGACY_SECURE_FOLDER,
+            SearchButtons.MAP, SearchButtons.PICKLE
+        )
+        assertEquals(
+            listOf(
+                SearchButtons.GOOGLE, SearchButtons.GOOGLE_TASKS, SearchButtons.MAP,
+                SearchButtons.PICKLE, SearchButtons.STOCK, SearchButtons.SHOP, SearchButtons.LAW
+            ),
+            SearchButtons.order(ids, saved)
+        )
+        assertEquals(SearchButtons.GOOGLE_TASKS, SearchButtons.migrate(" securefolder "))
+        assertEquals(SearchButtons.GOOGLE, SearchButtons.migrate(SearchButtons.GOOGLE))
+        assertEquals("구글 할 일", SearchButtons.fixedLabel(SearchButtons.GOOGLE_TASKS))
+        assertEquals("google_tasks", SearchButtons.GOOGLE_TASKS)
+        // 옛 솔이는 이제 어느 순서에 있어도 그리지 않습니다(옮겨진 id 만 남습니다).
+        assertTrue(SearchButtons.order(ids, listOf(SearchButtons.LEGACY_SECURE_FOLDER)).first() == SearchButtons.GOOGLE_TASKS)
     }
 
     @Test

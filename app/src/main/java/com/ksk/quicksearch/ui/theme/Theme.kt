@@ -32,6 +32,13 @@ val AppLinkBlue = Color(0xFF64B5F6)
 val YeoulPink = Color(0xFFFFB6C1)
 val SoliSky = Color(0xFF4FC3F7)
 
+/**
+ * v1.2.23: 우측 레일의 구글 할 일(Google Tasks) 버튼 색 — 구글 할 일 파랑.
+ * 솔이 자리에 들어가지만, 같은 구글이라도 검색은 앱 포인트 오렌지(#D84315)를 그대로 두고
+ * 할 일은 그 서비스의 파랑으로 구분합니다.
+ */
+val GoogleTasksBlue = Color(0xFF2684FC)
+
 /** v1.2.4: 국가법령정보(law.go.kr) 버튼 포인트 색 — 인디고. */
 val LawIndigo = Color(0xFF5C6BC0)
 

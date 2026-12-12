@@ -201,7 +201,7 @@ class RailScreenshotTest {
             //  그 두 버튼을 끈 레일로 확인합니다. 아이콘 렌더는 PickleAvatarIconTest 가 따로 봅니다.
             settings = com.ksk.quicksearch.core.AppSettings(
                 pickleBarEnabled = false,
-                secureFolderBarEnabled = false
+                googleTasksBarEnabled = false
             ),
             query = ""
         )

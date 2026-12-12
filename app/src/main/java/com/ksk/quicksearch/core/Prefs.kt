@@ -32,8 +32,18 @@ data class AppSettings(
     val lawBarEnabled: Boolean = true,
     /** v1.2.3: 여울(메인 Pickle) 바로 실행 버튼. */
     val pickleBarEnabled: Boolean = true,
-    /** v1.2.3: 솔이(보안폴더) 바로 실행 버튼. */
-    val secureFolderBarEnabled: Boolean = true,
+    /**
+     * v1.2.23: 구글 할 일(Google Tasks) 자동 등록 버튼 — v1.2.22까지의 솔이(보안폴더) 자리입니다.
+     * 옛 저장값(`bar_securefolder_enabled`)이 있으면 그 값을 그대로 이어받습니다.
+     */
+    val googleTasksBarEnabled: Boolean = true,
+    /**
+     * v1.2.23: 구글 할 일을 등록할 **Google Apps Script 웹앱 주소**.
+     * 여울이 배포한 주소([GoogleTasks.DEFAULT_URL])를 기본값으로 두고, 설정에서 바꿀 수 있습니다.
+     */
+    val googleTasksUrl: String = GoogleTasks.DEFAULT_URL,
+    /** v1.2.23: 그 웹앱의 인증 키. 비어 있으면 빈 `key` 로 보내며 웹앱이 `unauthorized` 로 거절합니다. */
+    val googleTasksToken: String = "",
     /** v1.2.3: 설정에서 켠 '검색 가능 앱' 버튼(켠 순서대로 레일에 붙습니다). */
     val searchApps: List<SearchableAppScanner.App> = emptyList(),
     /**
@@ -69,7 +79,13 @@ object Prefs {
 
     // v1.2.3: 여울 · 솔이 바로 실행 버튼
     private val BAR_PICKLE_ON = booleanPreferencesKey("bar_pickle_enabled")
-    private val BAR_SECURE_FOLDER_ON = booleanPreferencesKey("bar_securefolder_enabled")
+    // v1.2.23: 구글 할 일 버튼. 옛 솔이 버튼 키를 기기에 그대로 둔 사용자는 그 값을 이어받습니다.
+    private val BAR_GOOGLE_TASKS_ON = booleanPreferencesKey("bar_google_tasks_enabled")
+    private val BAR_SECURE_FOLDER_LEGACY_ON = booleanPreferencesKey("bar_securefolder_enabled")
+
+    // v1.2.23: 구글 할 일(GAS 웹앱) 주소·인증 키
+    private val GOOGLE_TASKS_URL = stringPreferencesKey("google_tasks_url")
+    private val GOOGLE_TASKS_TOKEN = stringPreferencesKey("google_tasks_token")
 
     /** v1.2.3: 켜 둔 '검색 가능 앱'. `패키지\t방식\t딥링크\t이름` 줄을 줄바꿈으로 잇습니다. */
     private val SEARCH_APPS = stringPreferencesKey("search_apps_enabled")
@@ -93,7 +109,11 @@ object Prefs {
             shopBarEnabled = prefs[BAR_SHOP_ON] ?: true,
             lawBarEnabled = prefs[BAR_LAW_ON] ?: true,
             pickleBarEnabled = prefs[BAR_PICKLE_ON] ?: true,
-            secureFolderBarEnabled = prefs[BAR_SECURE_FOLDER_ON] ?: true,
+            googleTasksBarEnabled = prefs[BAR_GOOGLE_TASKS_ON]
+                ?: prefs[BAR_SECURE_FOLDER_LEGACY_ON]
+                ?: true,
+            googleTasksUrl = prefs[GOOGLE_TASKS_URL] ?: GoogleTasks.DEFAULT_URL,
+            googleTasksToken = prefs[GOOGLE_TASKS_TOKEN].orEmpty(),
             searchApps = parseSearchApps(prefs[SEARCH_APPS].orEmpty()),
             buttonOrder = parseButtonOrder(prefs[BUTTON_ORDER].orEmpty())
         )
@@ -165,7 +185,9 @@ object Prefs {
             prefs[BAR_SHOP_ON] = settings.shopBarEnabled
             prefs[BAR_LAW_ON] = settings.lawBarEnabled
             prefs[BAR_PICKLE_ON] = settings.pickleBarEnabled
-            prefs[BAR_SECURE_FOLDER_ON] = settings.secureFolderBarEnabled
+            prefs[BAR_GOOGLE_TASKS_ON] = settings.googleTasksBarEnabled
+            prefs[GOOGLE_TASKS_URL] = settings.googleTasksUrl.trim()
+            prefs[GOOGLE_TASKS_TOKEN] = settings.googleTasksToken.trim()
             // 앱 단축어 · 검색 가능 앱 · 버튼 순서는 설정 화면의 전용 함수로만 바꿉니다.
             // 다른 항목 저장 때 덮어쓰지 않습니다.
         }
@@ -185,7 +207,7 @@ object Prefs {
                 "shop" -> prefs[BAR_SHOP_ON] = enabled
                 SearchButtons.LAW -> prefs[BAR_LAW_ON] = enabled
                 SearchButtons.PICKLE -> prefs[BAR_PICKLE_ON] = enabled
-                SearchButtons.SECURE_FOLDER -> prefs[BAR_SECURE_FOLDER_ON] = enabled
+                SearchButtons.GOOGLE_TASKS -> prefs[BAR_GOOGLE_TASKS_ON] = enabled
             }
         }
         forgetCached()
@@ -242,9 +264,9 @@ object Prefs {
         return normalizeOrder(raw.split('\n'))
     }
 
-    /** 순서 목록을 저장 가능한 모양으로 다듬습니다. */
+    /** 순서 목록을 저장 가능한 모양으로 다듬습니다. 옛 솔이 id 는 구글 할 일 id 로 옮깁니다(v1.2.23). */
     fun normalizeOrder(order: List<String>): List<String> =
-        order.map { sanitizeField(it) }
+        order.map { SearchButtons.migrate(sanitizeField(it)) }
             .filter { it.isNotEmpty() }
             .distinct()
 

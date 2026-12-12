@@ -190,10 +190,10 @@ class PickleAvatarIconTest {
     }
 
     @Test
-    fun `아이콘 두 개는 서로 다른 그림이다`() {
-        assertEquals(solRes, SearchButtons.builtInIcon(SearchButtons.SECURE_FOLDER))
+    fun `여울은 내장 아이콘을 쓰고 구글 할 일은 쓰지 않는다`() {
         assertEquals(yeoulRes, SearchButtons.builtInIcon(SearchButtons.PICKLE))
-        assertNotEquals(SearchButtons.builtInIcon(SearchButtons.SECURE_FOLDER), SearchButtons.builtInIcon(SearchButtons.PICKLE))
+        // v1.2.23: 레일에서 솔이 버튼이 빠져 구글 할 일이 그 자리에 들어갔습니다(내장 아이콘은 여울 하나).
+        assertEquals("솔이 자리(구글 할 일)는 내장 캐릭터 아이콘을 쓰지 않습니다", null, SearchButtons.builtInIcon(SearchButtons.GOOGLE_TASKS))
         assertEquals("내장 아이콘을 쓰지 않는 버튼은 null 입니다", null, SearchButtons.builtInIcon(SearchButtons.LAW))
     }
 

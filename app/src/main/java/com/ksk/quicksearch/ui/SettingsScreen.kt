@@ -43,6 +43,7 @@ import com.ksk.quicksearch.R
 import com.ksk.quicksearch.bookmark.BookmarkParser
 import com.ksk.quicksearch.core.AppSettings
 import com.ksk.quicksearch.core.Formatters
+import com.ksk.quicksearch.core.GoogleTasks
 import com.ksk.quicksearch.core.Kind
 import com.ksk.quicksearch.core.Permissions
 import com.ksk.quicksearch.core.Prefs
@@ -95,9 +96,13 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
     var lawBar by remember { mutableStateOf(true) }
     var buttonOrder by remember { mutableStateOf<List<String>>(emptyList()) }
 
-    // v1.2.3: 여울(메인 Pickle) · 솔이(보안폴더) 바로 실행 버튼 토글
+    // v1.2.3: 여울(메인 Pickle) 바로 실행 버튼 토글
     var pickleBar by remember { mutableStateOf(true) }
-    var secureFolderBar by remember { mutableStateOf(true) }
+
+    // v1.2.23: 구글 할 일(Google Tasks) 자동 등록 버튼·GAS 웹앱 주소·인증 키
+    var googleTasksBar by remember { mutableStateOf(true) }
+    var googleTasksUrl by remember { mutableStateOf("") }
+    var googleTasksToken by remember { mutableStateOf("") }
 
     // v1.2.3: 기기에서 감지한 '검색 가능 앱'과 그중 켜 둔 앱
     var detectedApps by remember { mutableStateOf<List<SearchableAppScanner.App>>(emptyList()) }
@@ -174,7 +179,9 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                 lawBar = loaded.lawBarEnabled
                 buttonOrder = loaded.buttonOrder
                 pickleBar = loaded.pickleBarEnabled
-                secureFolderBar = loaded.secureFolderBarEnabled
+                googleTasksBar = loaded.googleTasksBarEnabled
+                googleTasksUrl = loaded.googleTasksUrl
+                googleTasksToken = loaded.googleTasksToken
                 loadedOnce = true
             }
             enabledApps = loaded.searchApps
@@ -210,7 +217,9 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
         shopBarEnabled = shopBar,
         lawBarEnabled = lawBar,
         pickleBarEnabled = pickleBar,
-        secureFolderBarEnabled = secureFolderBar
+        googleTasksBarEnabled = googleTasksBar,
+        googleTasksUrl = googleTasksUrl.trim(),
+        googleTasksToken = googleTasksToken.trim()
     )
 
     /** v1.2.1: 버튼 토글은 누르는 즉시 저장해 검색 화면에 바로 반영합니다. */
@@ -223,7 +232,7 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
             "law" -> lawBar = enabled
             SearchButtons.LAW -> lawBar = enabled
             SearchButtons.PICKLE -> pickleBar = enabled
-            SearchButtons.SECURE_FOLDER -> secureFolderBar = enabled
+            SearchButtons.GOOGLE_TASKS -> googleTasksBar = enabled
         }
         scope.launch { Prefs.setBarToggle(context, key, enabled) }
     }
@@ -241,6 +250,24 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
     }
 
     /**
+     * v1.2.23: 구글 할 일 웹앱 주소·인증 키를 저장합니다.
+     * 검색 화면은 설정에서 돌아올 때 설정을 다시 읽으므로, 저장만 하면 그 자리에서 바로 버튼이 동작합니다.
+     */
+    fun saveGoogleTasks() {
+        if (busy != null) return
+        scope.launch {
+            busy = "googletasks"
+            Prefs.save(context, currentSettings())
+            message = if (GoogleTasks.normalizeUrl(googleTasksUrl).isEmpty()) {
+                "저장했습니다 · 웹앱 주소를 넣어야 버튼이 동작합니다"
+            } else {
+                "구글 할 일 설정을 저장했습니다"
+            }
+            busy = null
+        }
+    }
+
+    /**
      * v1.2.4: 지금 켜진 버튼과 빈 공간을 레일에 보이는 순서대로 모읍니다.
      * 설정에서 끈 버튼은 목록에서 빠집니다.
      */
@@ -252,7 +279,7 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
             shop = shopBar,
             law = lawBar,
             pickle = pickleBar,
-            secureFolder = secureFolderBar
+            googleTasks = googleTasksBar
         )
         return SearchButtons.order(
             SearchButtons.rail(fixed, enabledApps.map { it.packageName }),
@@ -661,6 +688,47 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                 }
             }
 
+            // v1.2.23: 구글 할 일 — 검색어를 Google Tasks 에 등록하는 GAS 웹앱 주소·인증 키
+            item {
+                SettingCard("구글 할 일 (Google Tasks)") {
+                    Text(
+                        "검색창 위 구글 할 일 버튼을 누르면 창을 바꾸지 않고 검색어를 구글 할 일에 등록합니다. " +
+                            "웹앱 주소는 여울이 배포한 주소가 미리 들어 있으니, 인증 키만 붙여 넣고 저장하세요.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSub
+                    )
+                    LabeledField(
+                        label = "웹앱 URL",
+                        value = googleTasksUrl,
+                        onValueChange = { googleTasksUrl = it },
+                        hint = "https://script.google.com/macros/s/.../exec",
+                        password = false
+                    )
+                    LabeledField(
+                        label = "인증 키",
+                        value = googleTasksToken,
+                        onValueChange = { googleTasksToken = it },
+                        hint = "스크립트에 넣은 KEY 와 같은 값"
+                    )
+                    PrimaryButton(
+                        text = if (busy == "googletasks") "저장 중…" else "저장",
+                        enabled = busy == null
+                    ) { saveGoogleTasks() }
+                    Text(
+                        "보내는 형식 · POST {웹앱 URL} · Content-Type: application/json · " +
+                            "{\"key\":\"인증 키\",\"title\":\"검색어\"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSub
+                    )
+                    Text(
+                        "주소·키는 이 기기 안에만 저장되고, 버튼을 누를 때만 그 문구가 웹앱으로 나갑니다. " +
+                            "인증 키가 틀리면 웹앱이 unauthorized 로 답하고, 앱은 '인증 키를 확인해 주세요'를 띄웁니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSub
+                    )
+                }
+            }
+
             // v1.2.2: 검색 버튼 — 검색창 바로 위 오른쪽에 세로로 쌓이는 버튼의 ON/OFF
             item {
                 SettingCard("검색 버튼") {
@@ -704,12 +772,13 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                         checked = pickleBar
                     ) { toggleBar(SearchButtons.PICKLE, it) }
                     ToggleRow(
-                        title = "솔이 (보안폴더)",
-                        detail = "보안폴더를 바로 열기 · 하늘색 \"ㄹ\" 캐릭터",
-                        checked = secureFolderBar
-                    ) { toggleBar(SearchButtons.SECURE_FOLDER, it) }
+                        title = "구글 할 일",
+                        detail = "검색어를 Google Tasks 에 등록 · 파란 원형 체크",
+                        checked = googleTasksBar
+                    ) { toggleBar(SearchButtons.GOOGLE_TASKS, it) }
                     Text(
-                        "앱이 없으면 같은 내용을 기본 브라우저로 엽니다. 보안폴더는 삼성 녹스 격리 구조상 바깥에서 내부 피클 앱을 직접 실행할 수 없어, 보안폴더 자체를 열도록 연결했습니다. " +
+                        "여울(Pickle)은 폰의 Pickle 앱을 찾아 열고, 구글 할 일은 설정에 넣은 웹앱으로 검색어를 보내 등록합니다. " +
+                            "주소·키가 비어 있으면 안내만 띄우고, 등록되면 검색창을 비웁니다. " +
                             "끈 버튼은 검색창 위 줄에서 바로 사라집니다.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSub
@@ -889,7 +958,7 @@ fun SettingsRoute(resumeTick: Int, onBack: () -> Unit) {
                     InfoRow("앱 버전", BuildConfig.VERSION_NAME)
                     InfoRow("검색 엔진", "메모리 색인 · " + engineName)
                     InfoRow("특징", "초성 검색 · 1회 패스 · 1~5ms")
-                    InfoRow("검색 버튼", "구글 · 지도 · 증권 · 쇼핑 · 법령 · 여울 · 솔이 · 감지 앱")
+                    InfoRow("검색 버튼", "구글 · 지도 · 증권 · 쇼핑 · 법령 · 여울 · 구글 할 일 · 감지 앱")
                     InfoRow("동기화 주기", "6시간마다 (백그라운드)")
                     Text(
                         "검색은 전부 기기 안 색인에서 처리됩니다. 노션·드라이브는 제목과 링크만 받아 로컬에 저장합니다. " +

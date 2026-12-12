@@ -21,6 +21,9 @@ import com.ksk.quicksearch.R
  *  - v1.2.8: 버튼 안쪽에는 가능하면 **폰에 설치된 그 앱의 실제 아이콘**을 씁니다([iconPackages]).
  *    미설치이거나 단위 테스트처럼 아이콘을 읽을 수 없는 환경에서는 기존 원형 라인 심볼로 돌아갑니다.
  *  - v1.2.14: 여울·솔이는 폰의 피클 앱 아이콘 대신 **앱에 내장한 캐릭터 아이콘**을 씁니다([builtInIcon]).
+ *  - v1.2.23(성국님 "1번 방법으로 솔이를 빼고 그 자리에 넣어줘"): **솔이(보안폴더) 버튼을 빼고 그 자리에
+ *    구글 할 일(Google Tasks) 자동 등록 버튼**을 둡니다([GOOGLE_TASKS]). 저장해 둔 순서에 남아 있는
+ *    옛 솔이 id 는 [migrate] 가 새 id 로 옮겨, 기존 사용자도 같은 자리에서 구글 할 일을 봅니다.
  *
  * 새 외부 검색 버튼을 붙일 때는 [ALL]에 id를 하나 더 넣고, 화면 쪽 `railSpecs`에
  * 아이콘·색만 적으면 이 확장 규칙에 그대로 얹힙니다. (켜고 끄는 토글은 Prefs에 키를 하나 더 둡니다.)
@@ -35,7 +38,17 @@ object SearchButtons {
     /** v1.2.4: 국가법령정보(law.go.kr) 바로 검색. */
     const val LAW = "law_go_kr"
     const val PICKLE = "pickle"
-    const val SECURE_FOLDER = "securefolder"
+
+    /**
+     * v1.2.23: 검색어를 **구글 할 일(Google Tasks)** 에 등록하는 버튼. v1.2.22까지 솔이(보안폴더)가 있던 자리입니다.
+     */
+    const val GOOGLE_TASKS = "google_tasks"
+
+    /**
+     * v1.2.22까지의 솔이(보안폴더) 버튼 id. 이제 레일에는 없고,
+     * 기기에 저장된 옛 버튼 순서를 [migrate] 로 옮길 때만 씁니다.
+     */
+    const val LEGACY_SECURE_FOLDER = "securefolder"
 
     /** v1.2.8: 버튼 아이콘을 가져올 앱 패키지 — 구글(크롬) · 네이버 지도 · 국가법령정보 · 유튜브. */
     const val CHROME_PACKAGE = "com.android.chrome"
@@ -54,7 +67,7 @@ object SearchButtons {
     const val SPACER_PREFIX = "spacer:"
 
     /** 버튼이 놓이는 순서(위 → 아래). 추가 버튼은 여기 뒤에 붙입니다. */
-    val ALL: List<String> = listOf(GOOGLE, MAP, STOCK, SHOP, LAW, PICKLE, SECURE_FOLDER)
+    val ALL: List<String> = listOf(GOOGLE, MAP, STOCK, SHOP, LAW, PICKLE, GOOGLE_TASKS)
 
     /** 레일의 오른쪽 여백(dp). */
     const val RAIL_END_DP = RailFit.END_DP.toInt()
@@ -79,7 +92,7 @@ object SearchButtons {
         shop: Boolean,
         law: Boolean = false,
         pickle: Boolean = false,
-        secureFolder: Boolean = false
+        googleTasks: Boolean = false
     ): List<String> {
         val enabled = mapOf(
             GOOGLE to google,
@@ -88,7 +101,7 @@ object SearchButtons {
             SHOP to shop,
             LAW to law,
             PICKLE to pickle,
-            SECURE_FOLDER to secureFolder
+            GOOGLE_TASKS to googleTasks
         )
         return ALL.filter { enabled[it] == true }
     }
@@ -101,8 +114,17 @@ object SearchButtons {
         SHOP -> "네이버 쇼핑"
         LAW -> "국가법령정보"
         PICKLE -> "여울 (Pickle)"
-        SECURE_FOLDER -> "솔이 (보안폴더)"
+        GOOGLE_TASKS -> "구글 할 일"
         else -> null
+    }
+
+    /**
+     * v1.2.23: 기기에 저장된 옛 버튼 id 를 지금 id 로 옮깁니다.
+     * 옛 솔이 버튼 자리는 그대로 구글 할 일 자리가 됩니다(순서 저장값 `securefolder` → `google_tasks`).
+     */
+    fun migrate(id: String): String {
+        val value = id.trim()
+        return if (value == LEGACY_SECURE_FOLDER) GOOGLE_TASKS else value
     }
 
     /** 패키지명 → 레일 버튼 id. */
@@ -168,7 +190,8 @@ object SearchButtons {
         val out = ArrayList<String>(available.size + savedOrder.size)
         val added = HashSet<String>(available.size + savedOrder.size)
         for (raw in savedOrder) {
-            val id = raw.trim()
+            // v1.2.23: 옛 솔이 자리는 구글 할 일 자리로 옮겨 그대로 지킵니다.
+            val id = migrate(raw)
             if (id.isEmpty()) continue
             if (!isSpacer(id) && !available.contains(id)) continue
             if (added.add(id)) out.add(id)
@@ -212,7 +235,7 @@ object SearchButtons {
         SHOP -> listOf(NAVER_SHOP_PACKAGE)
         // v1.2.10: 국가법령정보는 설치 앱 아이콘을 쓰지 않습니다(정부 상징 고정).
         LAW -> emptyList()
-        PICKLE, SECURE_FOLDER -> emptyList()
+        PICKLE, GOOGLE_TASKS -> emptyList()
         else -> packageOf(id)?.let { listOf(it) } ?: emptyList()
     }
 
@@ -229,7 +252,6 @@ object SearchButtons {
      */
     fun builtInIcon(id: String): Int? = when (id.trim()) {
         PICKLE -> R.drawable.ic_pickle_yeoul
-        SECURE_FOLDER -> R.drawable.ic_pickle_sol
         else -> null
     }
 }
