@@ -185,6 +185,39 @@ class RailScreenshotTest {
     }
 
     /**
+     * v1.2.23: 솔이 자리에 들어온 **구글 할 일** 버튼이 구글 할 일 파랑(#2684FC) 원형 체크로 그려지는지 봅니다.
+     * (잘못된 벡터면 아무것도 그려지지 않거나 다른 색만 남습니다.)
+     */
+    @Test
+    fun `구글 할 일 버튼은 파란 원형 체크로 그려진다`() {
+        val specs = listOf(
+            SearchButtonSpec(
+                com.ksk.quicksearch.core.SearchButtons.GOOGLE_TASKS,
+                "구글 할 일에 등록",
+                com.ksk.quicksearch.ui.theme.GoogleTasksBlue,
+                com.ksk.quicksearch.R.drawable.ic_google_tasks
+            )
+        )
+        composeRule.setContent {
+            KskTheme {
+                Box(
+                    modifier = Modifier
+                        .size(120.dp, 120.dp)
+                        .background(Color(bg))
+                ) {
+                    SearchButtonRail(
+                        specs = specs,
+                        fit = RailFit.fit(count = 1, maxHeightDp = 120f),
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
+            }
+        }
+        val bitmap = capture("v1223_google_tasks")
+        assertTrue("구글 할 일 파랑(#2684FC)이 보이지 않습니다", hasNear(bitmap, 0xFF2684FC.toInt(), 24))
+    }
+
+    /**
      * v1.2.12: 실제 기본 레일(구글·지도·증권·쇼핑·법령·여울·솔이)을 36dp 로 그려,
      * 국가법령정보 버튼 자리에 **대한민국 정부 상징**이 흰 원 없이 또렷하게 보이는지 확인합니다.
      */
